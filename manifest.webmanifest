@@ -1,0 +1,18 @@
+{
+  "name": "董董追愛大作戰 — 台大電機瓶蓋棒球追逐戰",
+  "short_name": "董董追愛",
+  "description": "台大電機系校園 2.5D 追逐動作遊戲：閃避小岑、揮出瓶蓋棒球、跑壘送禮追到 CL！",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#233044",
+  "theme_color": "#1d4ed8",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

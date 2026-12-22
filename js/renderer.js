@@ -1,0 +1,1142 @@
+// 精緻 2.5D 俯視角台大電機校園繪圖器（支援無限模式大地圖、客串角色、瓶蓋棒球與紫微聖人幻影）
+window.NTUEE_RENDERER = (function () {
+  const C = window.NTUEE_CONSTANTS;
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function drawShadow(ctx, x, y, rx, ry, alpha = 0.22) {
+    ctx.save();
+    ctx.fillStyle = `rgba(15, 23, 42, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGround(ctx, stage, time, worldW, worldH) {
+    const g = ctx.createLinearGradient(0, 0, 0, worldH);
+    g.addColorStop(0, stage.groundTop);
+    g.addColorStop(1, stage.groundBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, worldW, worldH);
+
+    ctx.strokeStyle = "rgba(120, 108, 88, 0.08)";
+    ctx.lineWidth = 1;
+    const step = 64;
+    ctx.beginPath();
+    for (let x = 0; x <= worldW; x += step) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, worldH);
+    }
+    for (let y = 0; y <= worldH; y += step) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(worldW, y);
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < stage.zones.length; i++) {
+      const z = stage.zones[i];
+      if (z.type === "plaza") {
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.fillStyle = stage.pathColor;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(160, 145, 120, 0.25)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      } else if (z.type === "lawn") {
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.fillStyle = stage.lawnColor;
+        ctx.fill();
+        ctx.strokeStyle = stage.lawnBorder;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+        for (let k = 0; k < 10; k++) {
+          const gx = z.x + 28 + ((k * 73) % Math.max(40, z.w - 56));
+          const gy = z.y + 24 + ((k * 47) % Math.max(40, z.h - 48));
+          ctx.beginPath();
+          ctx.arc(gx, gy, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (z.type === "carpet") {
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.fillStyle = stage.theme === "sunset" ? "rgba(244, 114, 182, 0.18)" : "rgba(59, 130, 246, 0.10)";
+        ctx.fill();
+        ctx.setLineDash([10, 8]);
+        ctx.strokeStyle = stage.theme === "sunset" ? "rgba(236, 72, 153, 0.35)" : "rgba(29, 78, 216, 0.24)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (z.label) {
+          ctx.fillStyle = stage.theme === "sunset" ? "rgba(157, 23, 77, 0.55)" : "rgba(30, 64, 175, 0.48)";
+          ctx.font = '800 20px "Noto Sans TC", sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(z.label, z.x + z.w / 2, z.y + z.h / 2);
+        }
+      }
+    }
+
+    const m = C.WALL_MARGIN;
+    ctx.strokeStyle = stage.theme === "sunset" ? "#6d4c41" : "#5e7a52";
+    ctx.lineWidth = m * 2;
+    ctx.strokeRect(0, 0, worldW, worldH);
+    ctx.strokeStyle = stage.theme === "sunset" ? "#d97757" : "#4b6440";
+    ctx.lineWidth = 5;
+    ctx.strokeRect(m, m, worldW - m * 2, worldH - m * 2);
+
+    for (let i = 0; i < stage.decor.length; i++) {
+      const d = stage.decor[i];
+      if (d.type === "lamp") {
+        const glow = stage.theme === "afternoon" ? 0.10 : stage.theme === "golden" ? 0.22 : 0.32;
+        const rad = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, 70);
+        rad.addColorStop(0, `rgba(254, 240, 138, ${glow + Math.sin(time * 2 + i) * 0.02})`);
+        rad.addColorStop(1, "rgba(254, 240, 138, 0)");
+        ctx.fillStyle = rad;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 70, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#334155";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fef08a";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.type === "flower") {
+        const colors = ["#fb7185", "#facc15", "#f472b6", "#38bdf8"];
+        for (let k = 0; k < 5; k++) {
+          const ang = k * 1.25 + i;
+          ctx.fillStyle = colors[(k + i) % colors.length];
+          ctx.beginPath();
+          ctx.arc(d.x + Math.cos(ang) * 14, d.y + Math.sin(ang) * 11, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  function drawObstacle(ctx, ob, stage, time) {
+    ctx.save();
+    if (ob.type === "building") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+      roundRectPath(ctx, ob.x + 10, ob.y + 16, ob.w, ob.h, 16);
+      ctx.fill();
+      ctx.fillStyle = ob.color || "#cbd5e1";
+      roundRectPath(ctx, ob.x, ob.y + 14, ob.w, ob.h - 14, 12);
+      ctx.fill();
+      ctx.fillStyle = stage.theme === "sunset" ? "#fde68a" : "#7dd3fc";
+      const winCount = Math.floor((ob.w - 40) / 48);
+      for (let i = 0; i < winCount; i++) {
+        ctx.fillRect(ob.x + 28 + i * 48, ob.y + ob.h - 24, 30, 14);
+      }
+      const rg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h - 22);
+      rg.addColorStop(0, ob.roof || "#3b82f6");
+      rg.addColorStop(1, "#1e3a8a");
+      ctx.fillStyle = rg;
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h - 24, 14);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = '900 22px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + (ob.h - 24) / 2);
+    } else if (ob.type === "bikerack") {
+      drawShadow(ctx, ob.x + ob.w / 2 + 5, ob.y + ob.h / 2 + 8, ob.w * 0.52, ob.h * 0.52, 0.16);
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 12);
+      ctx.fillStyle = "#d6d3d1";
+      ctx.fill();
+      ctx.strokeStyle = "#78716c";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      const bikes = ob.w > ob.h ? Math.floor(ob.w / 26) : Math.floor(ob.h / 26);
+      const bikeColors = ["#2563eb", "#dc2626", "#16a34a", "#f59e0b", "#64748b", "#ec4899"];
+      for (let i = 0; i < bikes; i++) {
+        ctx.strokeStyle = bikeColors[i % bikeColors.length];
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        if (ob.w > ob.h) {
+          const bx = ob.x + 18 + i * 24;
+          ctx.moveTo(bx, ob.y + 18);
+          ctx.lineTo(bx, ob.y + ob.h - 18);
+        } else {
+          const by = ob.y + 18 + i * 24;
+          ctx.moveTo(ob.x + 18, by);
+          ctx.lineTo(ob.x + ob.w - 18, by);
+        }
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(30,41,59,0.75)";
+      ctx.font = '800 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + ob.h + 15);
+    } else if (ob.type === "bench") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+      roundRectPath(ctx, ob.x + 5, ob.y + 9, ob.w, ob.h, 12);
+      ctx.fill();
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 12);
+      ctx.fillStyle = "#b45309";
+      ctx.fill();
+      ctx.fillStyle = "#d97706";
+      for (let y = ob.y + 8; y < ob.y + ob.h - 10; y += 16) {
+        ctx.fillRect(ob.x + 10, y, ob.w - 20, 10);
+      }
+      ctx.strokeStyle = "#78350f";
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 12);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(120,53,15,0.85)";
+      ctx.font = '700 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + ob.h + 15);
+    } else if (ob.type === "fountain") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+      roundRectPath(ctx, ob.x + 5, ob.y + 8, ob.w, ob.h, 20);
+      ctx.fill();
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 20);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fill();
+      roundRectPath(ctx, ob.x + 8, ob.y + 8, ob.w - 16, ob.h - 16, 14);
+      ctx.fillStyle = ob.label.includes("示波器") ? "#0f172a" : "#22c55e";
+      ctx.fill();
+      if (ob.label.includes("示波器")) {
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let px = ob.x + 18; px <= ob.x + ob.w - 18; px += 4) {
+          const t = (px - ob.x) * 0.08 - time * 5;
+          const py = ob.y + ob.h / 2 + Math.sin(t) * 20;
+          if (px === ob.x + 18) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "#fb7185";
+        for (let k = 0; k < 6; k++) {
+          ctx.beginPath();
+          ctx.arc(ob.x + 28 + k * 22, ob.y + ob.h / 2 + (k % 2 ? -8 : 8), 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = "rgba(30,41,59,0.8)";
+      ctx.font = '800 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + ob.h + 15);
+    } else if (ob.type === "tree") {
+      const cx = ob.x + ob.w / 2;
+      const cy = ob.y + ob.h / 2;
+      const sway = Math.sin(time * 1.4 + cx * 0.02) * 3;
+      const isSakura = ob.label.includes("櫻");
+      drawShadow(ctx, cx + 10, cy + 14, ob.w * 0.56, ob.h * 0.52, 0.2);
+      ctx.fillStyle = "#7c4a2d";
+      ctx.beginPath();
+      ctx.arc(cx, cy + 6, 14, 0, Math.PI * 2);
+      ctx.fill();
+      const c1 = isSakura ? "#f9a8d4" : "#2e7d32";
+      const c2 = isSakura ? "#fbcfe8" : "#43a047";
+      const c3 = isSakura ? "#fce7f3" : "#66bb6a";
+      const puffs = [
+        [-18, -10, 30, c1], [20, -8, 28, c1], [0, 18, 30, c1],
+        [-10, -18, 28, c2], [12, 8, 26, c2], [0, -2, 26, c3],
+      ];
+      for (const [dx, dy, r, col] of puffs) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(cx + dx + sway, cy + dy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (ob.type === "lake") {
+      ctx.fillStyle = "#92400e";
+      roundRectPath(ctx, ob.x - 10, ob.y - 10, ob.w + 20, ob.h + 20, 110);
+      ctx.fill();
+      const wg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
+      wg.addColorStop(0, "#38bdf8");
+      wg.addColorStop(0.55, "#0284c7");
+      wg.addColorStop(1, "#6366f1");
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 102);
+      ctx.fillStyle = wg;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 244, 214, 0.35)";
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        const wy = ob.y + 42 + i * 33;
+        const wx = ob.x + 80 + ((i * 77) % Math.max(80, ob.w - 220)) + Math.sin(time * 1.6 + i) * 16;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + 52, wy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.font = '900 22px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ob.label, ob.x + ob.w / 2, ob.y + ob.h / 2 - 42);
+
+      for (let i = 0; i < stage.decor.length; i++) {
+        const d = stage.decor[i];
+        if (d.type !== "goose") continue;
+        const gx = d.x + Math.sin(time * 0.7 + i * 2.1) * 38;
+        const gy = d.y + Math.cos(time * 0.9 + i * 1.8) * 14;
+        ctx.fillStyle = "rgba(255,255,255,0.3)";
+        ctx.beginPath();
+        ctx.ellipse(gx, gy + 5, 16, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.ellipse(gx, gy, 13, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(gx + 10, gy - 8, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f97316";
+        ctx.beginPath();
+        ctx.moveTo(gx + 15, gy - 8);
+        ctx.lineTo(gx + 21, gy - 6);
+        ctx.lineTo(gx + 15, gy - 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSightCone(ctx, xc, sightBonus = 0) {
+    if (xc.state === "stun" || xc.state === "decoy") return;
+    const range = C.XIAOCEN.sightRange + sightBonus;
+    ctx.save();
+    ctx.translate(xc.x, xc.y);
+    ctx.rotate(xc.angle);
+    if (xc.state === "lunge_prep") {
+      ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+      ctx.fillRect(0, -18, 290, 36);
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.strokeRect(0, -18, 290, 36);
+      ctx.setLineDash([]);
+    } else {
+      const grad = ctx.createRadialGradient(0, 0, 14, 0, 0, range);
+      if (xc.state === "chase" || xc.state === "lunge") {
+        grad.addColorStop(0, "rgba(239, 68, 68, 0.30)");
+        grad.addColorStop(1, "rgba(239, 68, 68, 0.0)");
+      } else if (xc.state === "suspicious") {
+        grad.addColorStop(0, "rgba(245, 158, 11, 0.32)");
+        grad.addColorStop(1, "rgba(245, 158, 11, 0.0)");
+      } else {
+        grad.addColorStop(0, xc.isPhantom ? "rgba(192, 132, 252, 0.20)" : "rgba(124, 58, 237, 0.20)");
+        grad.addColorStop(1, "rgba(124, 58, 237, 0.0)");
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, range, -C.XIAOCEN.sightHalfAngle, C.XIAOCEN.sightHalfAngle);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawItem(ctx, item, time) {
+    const def = C.ITEMS[item.type];
+    if (!def) return;
+    const bob = Math.sin(time * 4.2 + item.phase) * 4.5;
+    const pulse = 1 + Math.sin(time * 5 + item.phase) * 0.08;
+    drawShadow(ctx, item.x, item.y + 15, 15, 7, 0.18);
+
+    ctx.save();
+    ctx.translate(item.x, item.y + bob);
+    if (def.isGift) {
+      ctx.strokeStyle = def.color;
+      ctx.globalAlpha = 0.42 + Math.sin(time * 6 + item.phase) * 0.2;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = def.bg;
+    ctx.strokeStyle = def.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '20px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(def.icon, 0, 1);
+
+    ctx.font = '800 11px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = "rgba(255,255,255,0.92)";
+    ctx.lineWidth = 3;
+    ctx.strokeText(def.short, 0, 30);
+    ctx.fillText(def.short, 0, 30);
+    ctx.restore();
+  }
+
+  function drawDecoy(ctx, dc, time) {
+    const pulse = 1 + Math.sin(time * 10) * 0.1;
+    ctx.save();
+    ctx.translate(dc.x, dc.y);
+    ctx.strokeStyle = "rgba(15, 118, 110, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 40 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#ecfdf5";
+    ctx.strokeStyle = "#0f766e";
+    ctx.lineWidth = 2.5;
+    roundRectPath(ctx, -18, -18, 36, 36, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '18px "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("🀄", 0, 1);
+
+    ctx.font = '800 11px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = "#0f766e";
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.lineWidth = 3;
+    ctx.strokeText("maj? 誘餌", 0, -28);
+    ctx.fillText("maj? 誘餌", 0, -28);
+    ctx.restore();
+  }
+
+  function drawBaseballDiamond(ctx, stage, nextBaseIndex, time) {
+    const bases = stage.bases;
+    if (!bases || bases.length < 4) return;
+
+    ctx.save();
+    // 淡淡的內野壘線
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.52)";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(bases[3].x, bases[3].y);
+    ctx.lineTo(bases[0].x, bases[0].y);
+    ctx.lineTo(bases[1].x, bases[1].y);
+    ctx.lineTo(bases[2].x, bases[2].y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i];
+      const isNext = i === nextBaseIndex;
+      const isDone = i < nextBaseIndex;
+      const isHome = i === 3;
+      const pulse = 1 + Math.sin(time * 7) * 0.14;
+
+      if (isNext) {
+        ctx.strokeStyle = isHome ? "rgba(236, 72, 153, 0.85)" : "rgba(245, 158, 11, 0.88)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 28 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(isHome ? 0 : Math.PI / 4);
+      ctx.fillStyle = isNext ? (isHome ? "#fce7f3" : "#fef08a") : isDone ? "#dcfce7" : "#f8fafc";
+      ctx.strokeStyle = isNext ? (isHome ? "#db2777" : "#d97706") : isDone ? "#16a34a" : "#94a3b8";
+      ctx.lineWidth = isNext ? 3.5 : 2.2;
+      roundRectPath(ctx, -14, -14, 28, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '900 11.5px "Outfit", "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = isNext ? (isHome ? "#be185d" : "#92400e") : isDone ? "#15803d" : "#475569";
+      ctx.fillText(isHome ? "🏠" : b.label, b.x, b.y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  function drawLocker(ctx, locker, lockerCd, time) {
+    if (!locker) return;
+    const ready = lockerCd <= 0;
+    const ratio = ready ? 1 : Math.max(0, 1 - lockerCd / C.PLAYER.lockerCooldown);
+    drawShadow(ctx, locker.x + 3, locker.y + 20, 26, 9, 0.22);
+
+    ctx.save();
+    ctx.translate(locker.x, locker.y);
+    if (ready) {
+      const pulse = 1 + Math.sin(time * 5.2) * 0.1;
+      ctx.strokeStyle = "rgba(29, 78, 216, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Jerry 藍黃金屬置物櫃
+    ctx.fillStyle = ready ? "#1d4ed8" : "#64748b";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.8;
+    roundRectPath(ctx, -20, -24, 40, 44, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ready ? "#fde047" : "#cbd5e1";
+    ctx.fillRect(-13, -15, 26, 5);
+    ctx.fillRect(-13, -6, 26, 5);
+    ctx.fillStyle = "#fff";
+    ctx.font = "16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("⚾", 0, 9);
+
+    if (!ready) {
+      ctx.strokeStyle = "rgba(255,255,255,0.28)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, -34, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(0, -34, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+      ctx.stroke();
+    }
+
+    ctx.font = '800 11.5px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = ready ? "#1e3a8a" : "#475569";
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.lineWidth = 3;
+    ctx.strokeText(ready ? "Jerry 櫃子 +2⚾" : "補貨中…", 0, 32);
+    ctx.fillText(ready ? "Jerry 櫃子 +2⚾" : "補貨中…", 0, 32);
+    ctx.restore();
+  }
+
+  function drawProjectiles(ctx, projectiles, enemyProjectiles, time) {
+    for (let i = 0; i < projectiles.length; i++) {
+      const pr = projectiles[i];
+      const cap = C.CAP_TYPES[pr.capType] || C.CAP_TYPES.straight;
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      if (pr.capType === "homerun") {
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-pr.vx * 0.04, -pr.vy * 0.04);
+        ctx.stroke();
+      } else if (pr.capType === "curve") {
+        ctx.strokeStyle = "rgba(14, 165, 233, 0.45)";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-pr.vx * 0.03, -pr.vy * 0.03);
+        ctx.stroke();
+      }
+      ctx.rotate(time * 24);
+      ctx.fillStyle = cap.fill;
+      ctx.strokeStyle = cap.rim;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = cap.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 0.65, 0.2, 1.8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 0.65, 3.3, 4.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (enemyProjectiles) {
+      for (let i = 0; i < enemyProjectiles.length; i++) {
+        const ep = enemyProjectiles[i];
+        ctx.save();
+        ctx.translate(ep.x, ep.y);
+        ctx.rotate(ep.reflected ? time * 26 : -time * 12);
+        ctx.fillStyle = ep.reflected ? "#fef08a" : "#ede9fe";
+        ctx.strokeStyle = ep.reflected ? "#f59e0b" : "#9333ea";
+        ctx.lineWidth = 3;
+        roundRectPath(ctx, -11, -13, 22, 26, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = "13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(ep.reflected ? "💥" : "🀄", 0, 1);
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawBubble(ctx, x, y, text, borderColor = "#ec4899") {
+    ctx.save();
+    ctx.font = '700 13px "Noto Sans TC", sans-serif';
+    const w = Math.max(60, ctx.measureText(text).width + 20);
+    const h = 28;
+    const bx = x - w / 2;
+    const by = y - h;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 2.2;
+    roundRectPath(ctx, bx, by, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - 6, by + h - 1);
+    ctx.lineTo(x, by + h + 7);
+    ctx.lineTo(x + 6, by + h - 1);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+    ctx.fill();
+    ctx.fillStyle = "#1e293b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, by + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function drawCharacter(ctx, actor, role, time) {
+    const isPhantom = role === "xiaocen" && actor.isPhantom;
+    if (role === "dong" && actor.invulnTimer > 0 && Math.floor(actor.invulnTimer * 16) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    } else if (isPhantom) {
+      ctx.globalAlpha = 0.78;
+    }
+
+    const bob = Math.abs(Math.sin(actor.walkPhase || 0)) * 4;
+    const facingX = Math.cos(actor.angle || 0);
+
+    if (role === "cl") {
+      const aura = 1 + Math.sin(time * 4.5) * 0.06;
+      const ag = ctx.createRadialGradient(actor.x, actor.y, 12, actor.x, actor.y, C.CL.auraRadius * aura);
+      ag.addColorStop(0, "rgba(236, 72, 153, 0.24)");
+      ag.addColorStop(0.7, "rgba(244, 114, 182, 0.14)");
+      ag.addColorStop(1, "rgba(244, 114, 182, 0)");
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(actor.x, actor.y, C.CL.auraRadius * aura, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(236, 72, 153, 0.42)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(actor.x, actor.y, C.CL.auraRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    drawShadow(ctx, actor.x, actor.y + 18, 18, 8, 0.22);
+
+    ctx.save();
+    ctx.translate(actor.x, actor.y - bob);
+
+    if (role === "dong" && actor.shield) {
+      ctx.strokeStyle = "#0ea5e9";
+      ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30 + Math.sin(time * 6) * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    let bodyColor = "#1d4ed8";
+    let accentColor = "#60a5fa";
+    let hairColor = "#1e293b";
+    let labelText = "董董";
+    let pillCol = "#1d4ed8";
+
+    if (role === "cl") {
+      bodyColor = "#f472b6"; accentColor = "#fff1f2"; hairColor = "#3b2314";
+      labelText = "CL"; pillCol = "#db2777";
+    } else if (role === "xiaocen") {
+      bodyColor = isPhantom ? "#a855f7" : "#6d28d9"; accentColor = "#ef4444"; hairColor = "#18181b";
+      labelText = isPhantom ? "紫微聖人" : "小岑"; pillCol = isPhantom ? "#9333ea" : "#6d28d9";
+    } else if (role === "npc") {
+      const def = C.NPCS[actor.id];
+      bodyColor = def.color; accentColor = def.accent; hairColor = def.hair;
+      labelText = def.name; pillCol = def.color;
+    }
+
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 2.5;
+    roundRectPath(ctx, -14, -2, 28, 22, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = accentColor;
+    if (role === "cl") {
+      ctx.beginPath(); ctx.arc(0, 7, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (role === "xiaocen") {
+      ctx.beginPath(); ctx.moveTo(-8, -2); ctx.lineTo(0, 10); ctx.lineTo(8, -2); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillRect(-10, -2, 20, 6);
+    }
+
+    const lookX = facingX * 3;
+    if (role === "cl") {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath(); ctx.ellipse(0, -10, 18, 20, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.fillStyle = "#ffe5cf";
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 2.3;
+    ctx.beginPath(); ctx.arc(0, -13, 15.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    if (role === "dong") {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath(); ctx.arc(0, -17, 15.5, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = hairColor; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -32); ctx.quadraticCurveTo(6, -39, 10, -33); ctx.stroke();
+    } else if (role === "cl") {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath(); ctx.arc(0, -16, 15.5, Math.PI * 0.92, Math.PI * 2.08); ctx.fill();
+      ctx.fillStyle = "#ec4899";
+      ctx.beginPath(); ctx.arc(-11, -24, 4.5, 0, Math.PI * 2); ctx.arc(-6, -26, 3.8, 0, Math.PI * 2); ctx.fill();
+    } else if (role === "xiaocen") {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath();
+      ctx.moveTo(-16, -15); ctx.lineTo(-12, -31); ctx.lineTo(-4, -24);
+      ctx.lineTo(1, -34); ctx.lineTo(7, -24); ctx.lineTo(14, -30); ctx.lineTo(16, -15);
+      ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath(); ctx.arc(0, -17, 15.4, Math.PI, Math.PI * 2); ctx.fill();
+    }
+
+    if (role === "xiaocen") {
+      ctx.fillStyle = "#09090b";
+      roundRectPath(ctx, lookX - 11, -17, 9, 6, 2); ctx.fill();
+      roundRectPath(ctx, lookX + 2, -17, 9, 6, 2); ctx.fill();
+      ctx.fillRect(lookX - 2, -15, 4, 2);
+      ctx.strokeStyle = "#7f1d1d"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(lookX, -9, 5, 0.1 * Math.PI, 0.78 * Math.PI); ctx.stroke();
+    } else {
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath(); ctx.arc(lookX - 5.2, -13, 2.2, 0, Math.PI * 2); ctx.arc(lookX + 5.2, -13, 2.2, 0, Math.PI * 2); ctx.fill();
+      if (role === "dong") {
+        ctx.strokeStyle = "#1e3a8a"; ctx.lineWidth = 1.6;
+        ctx.strokeRect(lookX - 9.5, -17, 7.5, 7.5);
+        ctx.strokeRect(lookX + 2, -17, 7.5, 7.5);
+        ctx.beginPath(); ctx.moveTo(lookX - 2, -13.5); ctx.lineTo(lookX + 2, -13.5); ctx.stroke();
+      }
+      if (role === "cl") {
+        ctx.fillStyle = "rgba(244, 114, 182, 0.55)";
+        ctx.beginPath(); ctx.ellipse(lookX - 8.5, -9, 3.2, 1.9, 0, 0, Math.PI * 2);
+        ctx.ellipse(lookX + 8.5, -9, 3.2, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = role === "cl" ? "#be185d" : "#7c2d12"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(lookX, -9.5, 4, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+
+    if (role === "dong" && actor.swingTimer > 0) {
+      ctx.save();
+      ctx.rotate(actor.angle || 0);
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.9)";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(10, 0, 52, -1.05, 1.05);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(10, 0, 44, -0.9, 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (role === "dong" && actor.holdingGift) {
+      const gift = C.ITEMS[actor.holdingGift];
+      ctx.font = '18px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(gift.icon, 21, -2 + Math.sin(time * 7) * 2);
+    }
+
+    // NPC 小道具圖示提示
+    if (role === "npc") {
+      const iconMap = { yuan: "🍗", zixiang: "🀄", haoyu: "⚾", yuxiang: "⚔️", luoyi: "📹" };
+      ctx.font = "14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(iconMap[actor.id] || "", 19, -8);
+    }
+
+    if (role === "xiaocen" && actor.state === "stun") {
+      for (let s = 0; s < 3; s++) {
+        const a = time * 6 + s * ((Math.PI * 2) / 3);
+        ctx.font = "14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("⭐", Math.cos(a) * 18, -38 + Math.sin(a) * 6);
+      }
+    } else if (role === "xiaocen" && actor.state === "suspicious") {
+      ctx.fillStyle = "#f59e0b";
+      ctx.font = '900 22px "Outfit", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText("?", 0, -40);
+    } else if (role === "xiaocen" && (actor.state === "chase" || actor.state === "lunge_prep")) {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = '900 22px "Outfit", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText("!", 0, -40);
+    }
+
+    ctx.font = '800 11.5px "Noto Sans TC", sans-serif';
+    const nw = ctx.measureText(labelText).width + 13;
+    ctx.fillStyle = pillCol;
+    roundRectPath(ctx, -nw / 2, 22, nw, 18, 9);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(labelText, 0, 31);
+
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    if (actor.bubbleTimer > 0 && actor.bubble) {
+      drawBubble(ctx, actor.x, actor.y - bob - 46, actor.bubble, pillCol);
+    }
+  }
+
+  function drawParticles(ctx, particles) {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      if (p.kind === "heart") {
+        ctx.font = `${Math.round(p.size)}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("❤", p.x, p.y);
+      } else if (p.kind === "star") {
+        ctx.font = `${Math.round(p.size)}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✦", p.x, p.y);
+      } else if (p.kind === "petal") {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === "ribbon") {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size, -p.size * 0.24, p.size * 2, p.size * 0.48);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawFloatingTexts(ctx, floats) {
+    for (let i = 0; i < floats.length; i++) {
+      const f = floats[i];
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (f.life / f.maxLife) * 1.4);
+      ctx.font = '900 18px "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.strokeStyle = "rgba(255,255,255,0.96)";
+      ctx.lineWidth = 4;
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.restore();
+    }
+  }
+
+  function drawCLPointer(ctx, vw, vh, cam, cl, holdingGift) {
+    const sx = (cl.x - cam.x) * cam.scale + vw / 2;
+    const sy = (cl.y - cam.y) * cam.scale + vh / 2;
+    const pad = 48;
+    if (sx > pad && sx < vw - pad && sy > pad + 35 && sy < vh - pad) return;
+
+    const ang = Math.atan2(sy - vh / 2, sx - vw / 2);
+    const ex = Math.max(pad, Math.min(vw - pad, vw / 2 + Math.cos(ang) * (vw * 0.43)));
+    const ey = Math.max(pad + 58, Math.min(vh - pad, vh / 2 + Math.sin(ang) * (vh * 0.39)));
+
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.fillStyle = holdingGift ? "#e11d48" : "#ec4899";
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.lineTo(18, -7);
+    ctx.lineTo(18, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#fff";
+    ctx.font = '800 12px "Noto Sans TC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("CL", 0, 1);
+    ctx.restore();
+  }
+
+  function drawEdgePointers(ctx, vw, vh, cam, state) {
+    const { xiaocens, dong, stage, lockerCd } = state;
+    const pad = 34;
+
+    // 離屏小岑警戒標記（手機直向特別有用！）
+    for (let i = 0; i < xiaocens.length; i++) {
+      const xc = xiaocens[i];
+      const sx = (xc.x - cam.x) * cam.scale + vw / 2;
+      const sy = (xc.y - cam.y) * cam.scale + vh / 2;
+      if (sx > pad && sx < vw - pad && sy > pad + 44 && sy < vh - pad) continue;
+      if (Math.hypot(xc.x - dong.x, xc.y - dong.y) > 950) continue;
+      const ang = Math.atan2(sy - vh / 2, sx - vw / 2);
+      const ex = Math.max(26, Math.min(vw - 26, vw / 2 + Math.cos(ang) * (vw * 0.45)));
+      const ey = Math.max(82, Math.min(vh - 38, vh / 2 + Math.sin(ang) * (vh * 0.40)));
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.fillStyle = xc.isPhantom ? "#c084fc" : "#7c3aed";
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-9, -8);
+      ctx.lineTo(-9, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 瓶蓋歸零時提示 Jerry 櫃子方向
+    if (dong.caps <= 0 && stage.locker && lockerCd <= 0) {
+      const lx = (stage.locker.x - cam.x) * cam.scale + vw / 2;
+      const ly = (stage.locker.y - cam.y) * cam.scale + vh / 2;
+      if (!(lx > pad && lx < vw - pad && ly > pad + 44 && ly < vh - pad)) {
+        const ang = Math.atan2(ly - vh / 2, lx - vw / 2);
+        const ex = Math.max(36, Math.min(vw - 36, vw / 2 + Math.cos(ang) * (vw * 0.41)));
+        const ey = Math.max(92, Math.min(vh - 48, vh / 2 + Math.sin(ang) * (vh * 0.37)));
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.fillStyle = "#1d4ed8";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = "13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("⚾", 0, 1);
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawMinimap(ctx, vw, vh, state) {
+    if (vw < 580) return;
+    const worldW = state.worldW;
+    const worldH = state.worldH;
+    const mw = vw < 820 ? 132 : 186;
+    const mh = Math.round(mw * (worldH / worldW));
+    const mx = vw - mw - 16;
+    const my = state.isMobile ? 96 : vh - mh - 18;
+    const sx = mw / worldW;
+    const sy = mh / worldH;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.74)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, mx, my, mw, mh, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    roundRectPath(ctx, mx + 2, my + 2, mw - 4, mh - 4, 12);
+    ctx.clip();
+
+    for (const ob of state.stage.obstacles) {
+      ctx.fillStyle = ob.type === "lake" ? "rgba(56, 189, 248, 0.65)" : "rgba(226, 232, 240, 0.35)";
+      ctx.fillRect(mx + ob.x * sx, my + ob.y * sy, Math.max(2, ob.w * sx), Math.max(2, ob.h * sy));
+    }
+    if (state.stage.locker) {
+      ctx.fillStyle = state.lockerCd <= 0 ? "#60a5fa" : "#64748b";
+      ctx.fillRect(mx + state.stage.locker.x * sx - 3, my + state.stage.locker.y * sy - 3, 6, 6);
+    }
+    for (const item of state.items) {
+      const isGift = C.ITEMS[item.type] && C.ITEMS[item.type].isGift;
+      ctx.fillStyle = isGift ? "#fde047" : "rgba(255,255,255,0.58)";
+      ctx.beginPath();
+      ctx.arc(mx + item.x * sx, my + item.y * sy, isGift ? 3 : 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const dc of state.decoys) {
+      if (!dc.active) continue;
+      ctx.fillStyle = "#14b8a6";
+      ctx.fillRect(mx + dc.x * sx - 2, my + dc.y * sy - 2, 4, 4);
+    }
+    for (const npc of state.npcs) {
+      ctx.fillStyle = npc.id === "yuxiang" ? "#f87171" : "#a3e635";
+      ctx.beginPath();
+      ctx.arc(mx + npc.x * sx, my + npc.y * sy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const xc of state.xiaocens) {
+      ctx.fillStyle = xc.isPhantom ? "#c084fc" : "#a855f7";
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(mx + xc.x * sx, my + xc.y * sy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#f472b6";
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(mx + state.cl.x * sx, my + state.cl.y * sy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(mx + state.dong.x * sx, my + state.dong.y * sy, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function render(ctx, vw, vh, state) {
+    const {
+      stage, cam, time, dong, cl, xiaocens, npcs, items, decoys,
+      projectiles, enemyProjectiles, particles, floats, worldW, worldH,
+      nextBaseIndex, lockerCd, combo,
+    } = state;
+
+    ctx.save();
+    ctx.clearRect(0, 0, vw, vh);
+
+    const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 2 : 0;
+    const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 2 : 0;
+    ctx.translate(vw / 2 + shakeX, vh / 2 + shakeY);
+    ctx.scale(cam.scale, cam.scale);
+    ctx.translate(-cam.x, -cam.y);
+
+    drawGround(ctx, stage, time, worldW, worldH);
+    drawBaseballDiamond(ctx, stage, nextBaseIndex || 0, time);
+    drawLocker(ctx, stage.locker, lockerCd || 0, time);
+    for (let i = 0; i < stage.obstacles.length; i++) {
+      drawObstacle(ctx, stage.obstacles[i], stage, time);
+    }
+    for (let i = 0; i < xiaocens.length; i++) {
+      drawSightCone(ctx, xiaocens[i], state.sightBonus || 0);
+    }
+    for (let i = 0; i < decoys.length; i++) {
+      if (decoys[i].active) drawDecoy(ctx, decoys[i], time);
+    }
+    for (let i = 0; i < items.length; i++) {
+      drawItem(ctx, items[i], time);
+    }
+
+    const actors = [
+      { ent: cl, role: "cl" },
+      { ent: dong, role: "dong" },
+      ...xiaocens.map((xc) => ({ ent: xc, role: "xiaocen" })),
+      ...npcs.map((n) => ({ ent: n, role: "npc" })),
+    ].sort((a, b) => a.ent.y - b.ent.y);
+    for (const a of actors) {
+      drawCharacter(ctx, a.ent, a.role, time);
+    }
+
+    drawProjectiles(ctx, projectiles, enemyProjectiles, time);
+    drawParticles(ctx, particles);
+    drawFloatingTexts(ctx, floats);
+
+    ctx.restore();
+
+    if (stage.theme === "sunset") {
+      const tint = ctx.createLinearGradient(0, 0, 0, vh);
+      tint.addColorStop(0, "rgba(251, 146, 60, 0.14)");
+      tint.addColorStop(1, "rgba(192, 132, 252, 0.10)");
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, vw, vh);
+    } else if (stage.theme === "golden") {
+      ctx.fillStyle = "rgba(251, 191, 36, 0.06)";
+      ctx.fillRect(0, 0, vw, vh);
+    }
+
+    // 連擊 FEVER 黃色彩帶光暈
+    if (state.mode === "playing" && (combo || 0) >= 5) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + Math.sin(time * 8) * 0.14})`;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, vw - 10, vh - 10);
+      ctx.restore();
+    }
+
+    // 無限模式 Wave 橫幅動畫
+    if (state.waveBannerTimer > 0 && state.waveBannerText) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, state.waveBannerTimer);
+      const bw = Math.min(vw - 28, 430);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+      roundRectPath(ctx, vw / 2 - bw / 2, vh * 0.24 - 28, bw, 56, 20);
+      ctx.fill();
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#fde047";
+      ctx.font = `900 ${vw < 500 ? 16 : 21}px "Noto Sans TC", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(state.waveBannerText, vw / 2, vh * 0.24);
+      ctx.restore();
+    }
+
+    if (state.mode === "playing") {
+      drawCLPointer(ctx, vw, vh, cam, cl, Boolean(dong.holdingGift));
+      drawEdgePointers(ctx, vw, vh, cam, state);
+      drawMinimap(ctx, vw, vh, state);
+    }
+  }
+
+  return { render };
+})();

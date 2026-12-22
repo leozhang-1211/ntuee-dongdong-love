@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta property="og:title" content="董董追愛大作戰 — 台大電機瓶蓋棒球追逐戰" />
+  <meta property="og:description" content="閃避小岑 maj?、從 Jerry 櫃子補瓶蓋、跑壘全壘打、把禮物送到 CL 手上！支援電腦與手機即開即玩。" />
+  <meta property="og:type" content="website" />
+  <title>董董追愛大作戰 — 台大電機系校園追逐遊戲</title>
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Outfit:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="董董追愛大作戰遊戲畫面"></canvas>
+
+    <!-- 遊戲中 HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-top">
+        <div class="hud-left">
+          <div class="pill hp-pill" id="hud-hp" title="信心愛心"></div>
+          <div class="pill stage-pill" id="hud-stage">Stage 1 · 博理館廣場</div>
+          <div class="pill diff-pill" id="hud-diff">🟡 標準</div>
+          <div class="pill score-pill">
+            <span class="label">分數</span>
+            <strong id="hud-score">0</strong>
+            <span id="hud-combo" class="combo-badge hidden">×2</span>
+          </div>
+          <div id="hud-wave-pill" class="pill wave-pill hidden">Wave 1 · 0s</div>
+        </div>
+
+        <div class="hud-center">
+          <div class="affection-wrap">
+            <div class="affection-head">
+              <span id="hud-affection-label">❤ CL 心動值</span>
+              <strong id="hud-affection-pct">0%</strong>
+            </div>
+            <div class="affection-bar">
+              <div class="affection-fill" id="hud-affection-fill"></div>
+            </div>
+          </div>
+          <div class="pill gift-pill" id="hud-gift">
+            <span class="gift-icon" id="hud-gift-icon">🎁</span>
+            <span id="hud-gift-name">空手</span>
+          </div>
+          <div class="pill k-pill" id="hud-baseball-pill" title="三振數 / 下一壘包">
+            <span id="hud-strikeouts">K0</span>
+            <span class="sep">·</span>
+            <span id="hud-next-base">跑1B</span>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button id="btn-mute" class="icon-btn" type="button" title="開關音效 (M)" aria-label="開關音效">🔊</button>
+          <button id="btn-pause" class="icon-btn" type="button" title="暫停 (P / Esc)" aria-label="暫停">⏸</button>
+          <button id="btn-restart-quick" class="icon-btn" type="button" title="重玩本局" aria-label="重玩本局">↻</button>
+        </div>
+      </div>
+
+      <!-- 手機精簡體力與增益列 -->
+      <div id="mobile-status-bar" class="mobile-status-bar hidden">
+        <div class="m-stamina-wrap">
+          <span>⚡</span>
+          <div class="m-stamina-bar"><div id="mobile-stamina-fill" class="stamina-fill"></div></div>
+        </div>
+        <span id="mobile-buff-speed" class="buff-pill coffee hidden">🍗 加速</span>
+        <span id="mobile-buff-shield" class="buff-pill shield hidden">🛡 金牌</span>
+        <span id="mobile-cap-type" class="buff-pill cap-type">⚾ 直球</span>
+      </div>
+
+      <div class="hud-bottom-left">
+        <div class="skill-card">
+          <div class="stamina-row">
+            <span>⚡ 衝刺 (Space)</span>
+            <div class="stamina-bar"><div id="hud-stamina-fill" class="stamina-fill"></div></div>
+          </div>
+          <div class="decoy-row">
+            <button id="btn-decoy-hud" type="button" class="decoy-chip">
+              <span>🀄 maj誘餌 (E)</span>
+              <strong id="hud-decoys">×2</strong>
+            </button>
+            <button id="btn-cap-hud" type="button" class="decoy-chip cap-chip">
+              <span id="hud-cap-label">⚾ 直球 (F)</span>
+              <strong id="hud-caps">×2</strong>
+            </button>
+            <span id="hud-buff-speed" class="buff-pill coffee hidden">🍗 加速中</span>
+            <span id="hud-buff-shield" class="buff-pill shield hidden">🛡 免死金牌</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 手機觸控控制 -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div id="joystick-zone" class="joystick-zone" aria-label="移動搖桿">
+        <div id="joystick-base" class="joystick-base">
+          <div id="joystick-knob" class="joystick-knob"></div>
+        </div>
+      </div>
+      <div class="touch-actions">
+        <button id="touch-cap" type="button" class="touch-btn cap" aria-label="投瓶蓋或揮擊">
+          <span class="touch-badge" id="touch-cap-count">2</span>
+          <span id="touch-cap-icon">⚾</span>
+          <small id="touch-cap-text">瓶蓋</small>
+        </button>
+        <button id="touch-decoy" type="button" class="touch-btn decoy" aria-label="丟誘餌">
+          <span class="touch-badge" id="touch-decoy-count">2</span>
+          🀄<small>誘餌</small>
+        </button>
+        <button id="touch-dash" type="button" class="touch-btn dash" aria-label="衝刺">
+          ⚡<small>衝刺</small>
+        </button>
+      </div>
+    </div>
+
+    <!-- 主畫面 -->
+    <div id="screen-title" class="overlay">
+      <div class="card title-card">
+        <div class="ee-badge">NTU EE · 國立臺灣大學電機工程學系特別企劃</div>
+        <h1 class="game-title">董董追愛大作戰</h1>
+        <p class="game-subtitle">「我 7. 有起床🥳 這次包有的」— 揮出瓶蓋棒球、跑壘送禮，閃開小岑「maj?」！</p>
+
+        <div class="cast-row">
+          <div class="cast-chip dong">
+            <span class="dot"></span>
+            <div>
+              <strong>董董（董庭維）</strong>
+              <small>直球 / 曲球 / 金蓋</small>
+            </div>
+          </div>
+          <div class="cast-chip cl">
+            <span class="dot"></span>
+            <div>
+              <strong>CL</strong>
+              <small>女主角 · 蒐集心動</small>
+            </div>
+          </div>
+          <div class="cast-chip xiaocen">
+            <span class="dot"></span>
+            <div>
+              <strong>小岑（小廢廢）</strong>
+              <small>maj? · 壓面積干擾</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="mode-toggle" role="group" aria-label="選擇遊戲模式">
+          <button type="button" class="mode-btn active" data-mode="story">
+            🏆 破關模式 <small>3 關劇情結局</small>
+          </button>
+          <button type="button" class="mode-btn" data-mode="endless">
+            ♾️ 無限模式 <small>系K大地圖・難度飆升</small>
+          </button>
+        </div>
+
+        <div class="diff-toggle" role="group" aria-label="選擇難度">
+          <button type="button" class="diff-btn" data-diff="easy">
+            🟢 輕鬆 <small>4❤ · 0.85×</small>
+          </button>
+          <button type="button" class="diff-btn active" data-diff="normal">
+            🟡 標準 <small>3❤ · 1.0×</small>
+          </button>
+          <button type="button" class="diff-btn" data-diff="hard">
+            🔴 地獄 <small>maj?連發 · 1.45×</small>
+          </button>
+        </div>
+
+        <div id="story-stage-picker" class="stage-picker" role="group" aria-label="選擇起始關卡">
+          <button type="button" class="stage-chip active" data-stage="0">
+            <strong>關卡 1</strong><small>博理館廣場</small>
+          </button>
+          <button type="button" class="stage-chip" data-stage="1">
+            <strong>關卡 2</strong><small>電機二館・明達館</small>
+          </button>
+          <button type="button" class="stage-chip" data-stage="2">
+            <strong>關卡 3</strong><small>醉月湖告白</small>
+          </button>
+        </div>
+
+        <div id="endless-info-box" class="endless-banner hidden">
+          <strong>♾️ 系 K 大亂鬥（2400 × 1560）</strong>：集滿 100% 心動即升 Wave（回 1 心＋難度升級），Wave 3／5 登場「紫微聖人」分身！地獄難度下小岑會瘋狂投出 <strong>maj? 麻將球</strong>，用瓶蓋或揮棒反殺他！
+        </div>
+
+        <div class="controls-grid">
+          <div><kbd>WASD</kbd> / 搖桿 <span>移動跑壘</span></div>
+          <div><kbd>Space</kbd> / ⚡ <span>衝刺險閃</span></div>
+          <div><kbd>E</kbd> / 🀄 <span>丟 maj 誘餌</span></div>
+          <div><kbd>F</kbd> / 點擊 / ⚾ <span>瓶蓋投球＆揮棒反擊</span></div>
+        </div>
+
+        <div class="tip-line">
+          ⚾ <strong>瓶蓋棒球</strong>：走過 <strong>Jerry 櫃子</strong>補 2 顆瓶蓋；依序踩 <strong>1B→2B→3B→HOME</strong> 跑回本壘送 <strong>+15% 心動＋金蓋全壘打球</strong>！
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-start" type="button" class="btn primary lg">開始追愛！</button>
+          <button id="btn-open-board" type="button" class="btn secondary">🏆 排行榜</button>
+          <button id="btn-title-mute" type="button" class="btn ghost">🔊 音效開</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 過關轉場 -->
+    <div id="screen-intermission" class="overlay hidden">
+      <div class="card compact-card">
+        <div class="badge-pill success" id="inter-badge">Stage Clear!</div>
+        <h2 id="inter-title">博理館心動達成！</h2>
+        <p id="inter-quote" class="story-quote"></p>
+        <div class="stats-mini" id="inter-stats"></div>
+        <div class="btn-row">
+          <button id="btn-next-stage" type="button" class="btn primary lg">前往下一關 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 暫停畫面 -->
+    <div id="screen-pause" class="overlay hidden">
+      <div class="card compact-card">
+        <div class="badge-pill">已暫停</div>
+        <h2>休息一下，去吃好吃雞排？</h2>
+        <div class="btn-row vertical">
+          <button id="btn-resume" type="button" class="btn primary lg">繼續追愛</button>
+          <button id="btn-pause-restart" type="button" class="btn secondary">重玩本局</button>
+          <button id="btn-pause-home" type="button" class="btn ghost">回到主畫面</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 排行榜 -->
+    <div id="screen-leaderboard" class="overlay hidden">
+      <div class="card compact-card wide">
+        <div class="badge-pill gold">🏆 本機排行榜</div>
+        <h2>台大電機追愛名人堂</h2>
+        <div id="board-list" class="board-list"></div>
+        <div class="btn-row">
+          <button id="btn-clear-board" type="button" class="btn ghost">清除紀錄</button>
+          <button id="btn-close-board" type="button" class="btn primary">返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 結局畫面（勝利 / 失敗 / 無限結算） -->
+    <div id="screen-ending" class="overlay hidden">
+      <div class="card compact-card wide">
+        <div id="end-badge" class="badge-pill gold">🎉 告白成功！</div>
+        <h2 id="end-title">醉月湖畔真愛結局</h2>
+        <div id="end-rank" class="rank-stamp">S</div>
+        <p id="end-subtitle" class="story-quote"></p>
+
+        <div class="stats-grid" id="end-stats"></div>
+
+        <form id="save-score-form" class="save-form">
+          <input id="player-name" type="text" maxlength="12" placeholder="輸入你的暱稱上榜（預設：董庭維）" />
+          <button type="submit" class="btn secondary">登錄排行榜</button>
+        </form>
+        <div id="save-msg" class="save-msg hidden">已登錄本機排行榜！</div>
+
+        <div class="btn-row">
+          <button id="btn-play-again" type="button" class="btn primary lg">再挑戰一次！</button>
+          <button id="btn-end-board" type="button" class="btn secondary">🏆 排行榜</button>
+          <button id="btn-end-home" type="button" class="btn ghost">主畫面</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/constants.js"></script>
+  <script src="js/stages.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
