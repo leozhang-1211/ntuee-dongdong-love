@@ -651,7 +651,7 @@ html, body {
 
 .diff-toggle {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -997,8 +997,43 @@ kbd {
 
 /* ---------- Mobile Responsive ---------- */
 @media (max-width: 720px) {
+  .hud {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .hud-top {
+    gap: 4px;
+    align-items: center;
+  }
+  .hud-left, .hud-right, .hud-center {
+    gap: 4px;
+  }
+  .pill {
+    padding: 3px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .hp-pill {
+    font-size: 12px;
+    letter-spacing: 0;
+    padding: 3px 6px;
+  }
+  .score-pill strong {
+    font-size: 13px;
+  }
+  .score-pill .label {
+    display: none;
+  }
+  .diff-pill, .k-pill {
+    font-size: 10.5px;
+    padding: 3px 7px;
+  }
+  .icon-btn {
+    width: 31px;
+    height: 31px;
+    font-size: 13px;
+  }
   .card {
-    padding: 20px 18px;
+    padding: 18px 15px;
     border-radius: 22px;
   }
   .cast-row {
@@ -1014,13 +1049,51 @@ kbd {
   .hud-center {
     order: 3;
     width: 100%;
+    min-width: 0;
     justify-content: stretch;
   }
   .affection-wrap {
     min-width: 0;
+    padding: 4px 9px 5px;
+    border-radius: 12px;
+  }
+  .affection-head {
+    font-size: 10.5px;
+    margin-bottom: 3px;
+  }
+  .affection-bar {
+    height: 7px;
+  }
+  .gift-pill {
+    font-size: 10.5px;
+    padding: 4px 8px;
+    max-width: 48%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-status-bar {
+    margin-top: 4px;
+    padding: 3px 8px;
+    font-size: 10px;
   }
   .hud-bottom-left {
     display: none;
+  }
+  .touch-controls {
+    padding: 10px 12px max(14px, env(safe-area-inset-bottom));
+  }
+  .joystick-zone {
+    width: 130px;
+    height: 130px;
+  }
+  .joystick-base {
+    width: 104px;
+    height: 104px;
+  }
+  .joystick-knob {
+    width: 44px;
+    height: 44px;
   }
   .touch-actions {
     gap: 8px;

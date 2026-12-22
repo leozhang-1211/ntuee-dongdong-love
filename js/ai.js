@@ -433,40 +433,72 @@ window.NTUEE_AI = (function () {
     }
   }
 
-  // 友善客串 NPC（小元、小翔、小宇、駱奕）
+  // 友善／混沌客串 NPC（小元、小翔、小宇、駱奕、小邱）
   function updateNPC(npc, dt, ctx) {
-    const { dong, stage, isAttract, worldW, worldH, sound, spawnParticles, addFloat, bumpScore } = ctx;
+    const { dong, xiaocens, npcs, stage, isAttract, worldW, worldH, sound, spawnParticles, addFloat, bumpScore, onXiaoQiuPitch } = ctx;
     const def = C.NPCS[npc.id];
     if (!def) return;
 
     if (npc.bubbleTimer > 0) npc.bubbleTimer = Math.max(0, npc.bubbleTimer - dt);
     if (npc.actionCd > 0) npc.actionCd = Math.max(0, npc.actionCd - dt);
     if (npc.pauseTimer > 0) npc.pauseTimer = Math.max(0, npc.pauseTimer - dt);
+    if (npc.bonkTimer > 0) npc.bonkTimer = Math.max(0, npc.bonkTimer - dt);
     if (npc.slideLock > 0) npc.slideLock = Math.max(0, npc.slideLock - dt);
     if (npc.unstuckTimer > 0) npc.unstuckTimer = Math.max(0, npc.unstuckTimer - dt);
+
+    const speedMult = npc.bonkTimer > 0 ? 0.25 : 1.0;
 
     if (npc.pauseTimer <= 0) {
       const wp = stage.clWaypoints[npc.wpIndex % stage.clWaypoints.length];
       const steer = P.steerAroundObstacles(npc, wp.x, wp.y, stage.obstacles, worldW, worldH);
       if (steer.distToTarget < 52) {
         npc.wpIndex = (npc.wpIndex + 1 + Math.floor(Math.random() * 2)) % stage.clWaypoints.length;
-        npc.pauseTimer = 1.6 + Math.random() * 2.0;
+        npc.pauseTimer = 1.4 + Math.random() * 1.8;
         if (Math.random() < 0.4 && npc.bubbleTimer <= 0) {
           say(npc, pickRandom(def.quotes), 2.2);
         }
       } else {
-        npc.vx = steer.x * def.speed;
-        npc.vy = steer.y * def.speed;
+        npc.vx = steer.x * def.speed * speedMult;
+        npc.vy = steer.y * def.speed * speedMult;
         npc.x += npc.vx * dt;
         npc.y += npc.vy * dt;
         P.resolveObstacles(npc, stage.obstacles, worldW, worldH);
         updateStuckTracker(npc, dt, true, true, stage.clWaypoints);
         npc.angle = Math.atan2(npc.vy, npc.vx);
-        npc.walkPhase += dt * 6.5;
+        npc.walkPhase += dt * 6.5 * speedMult;
       }
     }
 
-    if (isAttract || npc.actionCd > 0) return;
+    if (isAttract || npc.bonkTimer > 0) return;
+
+    // 小邱：戴帽踢、一直亂打瓶蓋棒球，可能打到 NPC、董董或壞人！
+    if (npc.id === "xiaoqiu") {
+      if (npc.actionCd <= 0 && onXiaoQiuPitch) {
+        npc.actionCd = def.cooldown * (0.82 + Math.random() * 0.4);
+        const candidates = [];
+        if (dong && P.dist(npc.x, npc.y, dong.x, dong.y) < 620) candidates.push(dong);
+        for (let i = 0; i < (xiaocens || []).length; i++) {
+          const xc = xiaocens[i];
+          if (P.dist(npc.x, npc.y, xc.x, xc.y) < 620) candidates.push(xc);
+        }
+        for (let i = 0; i < (npcs || []).length; i++) {
+          const other = npcs[i];
+          if (other !== npc && P.dist(npc.x, npc.y, other.x, other.y) < 620) candidates.push(other);
+        }
+        let ang = Math.random() * Math.PI * 2;
+        if (candidates.length) {
+          const pick = candidates[Math.floor(Math.random() * candidates.length)];
+          // 稍微加入隨機偏移，營造「亂打」的爆笑感
+          ang = Math.atan2(pick.y - npc.y, pick.x - npc.x) + (Math.random() - 0.5) * 0.24;
+        }
+        npc.angle = ang;
+        say(npc, pickRandom(def.quotes), 1.8);
+        onXiaoQiuPitch(npc, ang);
+      }
+      return;
+    }
+
+    if (npc.actionCd > 0) return;
 
     const dDong = P.dist(npc.x, npc.y, dong.x, dong.y);
     if (dDong < 72) {

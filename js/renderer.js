@@ -382,43 +382,51 @@ window.NTUEE_RENDERER = (function () {
     ctx.restore();
   }
 
-  function drawItem(ctx, item, time) {
+  function drawItem(ctx, item, time, wishGift) {
     const def = C.ITEMS[item.type];
     if (!def) return;
+    const isWish = Boolean(wishGift && item.type === wishGift);
     const bob = Math.sin(time * 4.2 + item.phase) * 4.5;
-    const pulse = 1 + Math.sin(time * 5 + item.phase) * 0.08;
-    drawShadow(ctx, item.x, item.y + 15, 15, 7, 0.18);
+    const pulse = 1 + Math.sin(time * (isWish ? 7 : 5) + item.phase) * (isWish ? 0.14 : 0.08);
+    drawShadow(ctx, item.x, item.y + 15, isWish ? 18 : 15, 7, 0.18);
 
     ctx.save();
     ctx.translate(item.x, item.y + bob);
-    if (def.isGift) {
-      ctx.strokeStyle = def.color;
-      ctx.globalAlpha = 0.42 + Math.sin(time * 6 + item.phase) * 0.2;
-      ctx.lineWidth = 3;
+    if (isWish) {
+      ctx.strokeStyle = "#ec4899";
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, 0, 31 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (def.isGift) {
+      ctx.strokeStyle = def.color;
+      ctx.globalAlpha = 0.35 + Math.sin(time * 6 + item.phase) * 0.15;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 25 * pulse, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    ctx.fillStyle = def.bg;
-    ctx.strokeStyle = def.color;
-    ctx.lineWidth = 3;
+    ctx.fillStyle = isWish ? "#fff1f2" : def.bg;
+    ctx.strokeStyle = isWish ? "#db2777" : def.color;
+    ctx.lineWidth = isWish ? 3.8 : 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 19, 0, Math.PI * 2);
+    ctx.arc(0, 0, isWish ? 22 : 19, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '20px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.font = `${isWish ? 23 : 20}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(def.icon, 0, 1);
 
-    ctx.font = '800 11px "Noto Sans TC", sans-serif';
-    ctx.fillStyle = def.color;
-    ctx.strokeStyle = "rgba(255,255,255,0.92)";
+    ctx.font = '800 11.5px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = isWish ? "#be185d" : def.color;
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
     ctx.lineWidth = 3;
-    ctx.strokeText(def.short, 0, 30);
-    ctx.fillText(def.short, 0, 30);
+    const lbl = isWish ? `★${def.short}` : def.short;
+    ctx.strokeText(lbl, 0, 31);
+    ctx.fillText(lbl, 0, 31);
     ctx.restore();
   }
 
@@ -554,17 +562,36 @@ window.NTUEE_RENDERER = (function () {
         const ep = enemyProjectiles[i];
         ctx.save();
         ctx.translate(ep.x, ep.y);
-        ctx.rotate(ep.reflected ? time * 26 : -time * 12);
-        ctx.fillStyle = ep.reflected ? "#fef08a" : "#ede9fe";
-        ctx.strokeStyle = ep.reflected ? "#f59e0b" : "#9333ea";
-        ctx.lineWidth = 3;
-        roundRectPath(ctx, -11, -13, 22, 26, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = "13px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(ep.reflected ? "💥" : "🀄", 0, 1);
+        if (ep.owner === "xiaoqiu") {
+          ctx.rotate(time * 24);
+          ctx.fillStyle = ep.reflected ? "#fef08a" : "#fff7ed";
+          ctx.strokeStyle = ep.reflected ? "#f59e0b" : "#ea580c";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, ep.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "#dc2626";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, ep.radius * 0.62, 0.2, 1.8);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, ep.radius * 0.62, 3.3, 4.9);
+          ctx.stroke();
+        } else {
+          ctx.rotate(ep.reflected ? time * 26 : -time * 12);
+          ctx.fillStyle = ep.reflected ? "#fef08a" : "#ede9fe";
+          ctx.strokeStyle = ep.reflected ? "#f59e0b" : "#9333ea";
+          ctx.lineWidth = 3;
+          roundRectPath(ctx, -11, -13, 22, 26, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = "13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(ep.reflected ? "💥" : "🀄", 0, 1);
+        }
         ctx.restore();
       }
     }
@@ -683,12 +710,28 @@ window.NTUEE_RENDERER = (function () {
     }
 
     const lookX = facingX * 3;
+    const isHoodie = role === "npc" && actor.id === "xiaoqiu";
+    const skinColor = isHoodie ? (C.NPCS.xiaoqiu.skin || "#b98258") : "#ffe5cf";
+
     if (role === "cl") {
       ctx.fillStyle = hairColor;
       ctx.beginPath(); ctx.ellipse(0, -10, 18, 20, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (isHoodie) {
+      // 小邱連帽帽踢外罩
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -13, 19.5, 19, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // 白色帽踢抽繩
+      ctx.strokeStyle = "#f8fafc";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0); ctx.lineTo(-5, 11);
+      ctx.moveTo(4, 0); ctx.lineTo(5, 11);
+      ctx.stroke();
     }
 
-    ctx.fillStyle = "#ffe5cf";
+    ctx.fillStyle = skinColor;
     ctx.strokeStyle = "#1e293b";
     ctx.lineWidth = 2.3;
     ctx.beginPath(); ctx.arc(0, -13, 15.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -709,6 +752,15 @@ window.NTUEE_RENDERER = (function () {
       ctx.moveTo(-16, -15); ctx.lineTo(-12, -31); ctx.lineTo(-4, -24);
       ctx.lineTo(1, -34); ctx.lineTo(7, -24); ctx.lineTo(14, -30); ctx.lineTo(16, -15);
       ctx.closePath(); ctx.fill();
+    } else if (isHoodie) {
+      // 帽踢帽緣壓在額頭上方，露出一點微黑皮膚與俐落眉眼
+      ctx.fillStyle = "#334155";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -14, 16.5, Math.PI * 0.96, Math.PI * 2.04);
+      ctx.fill();
+      ctx.stroke();
     } else {
       ctx.fillStyle = hairColor;
       ctx.beginPath(); ctx.arc(0, -17, 15.4, Math.PI, Math.PI * 2); ctx.fill();
@@ -765,7 +817,7 @@ window.NTUEE_RENDERER = (function () {
 
     // NPC 小道具圖示提示
     if (role === "npc") {
-      const iconMap = { yuan: "🍗", zixiang: "🀄", haoyu: "⚡", luoyi: "📹" };
+      const iconMap = { yuan: "🍗", zixiang: "🀄", haoyu: "⚡", luoyi: "📹", xiaoqiu: "⚾" };
       ctx.font = "14px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(iconMap[actor.id] || "", 19, -8);
@@ -953,6 +1005,34 @@ window.NTUEE_RENDERER = (function () {
       ctx.restore();
     }
 
+    // 離屏心願道具方向提示（手機玩家不用亂找！）
+    if (state.cl && state.cl.wishGift && dong.holdingGift !== state.cl.wishGift && !state.confessPhase) {
+      const wishItem = state.items.find((it) => it.type === state.cl.wishGift);
+      if (wishItem) {
+        const wx = (wishItem.x - cam.x) * cam.scale + vw / 2;
+        const wy = (wishItem.y - cam.y) * cam.scale + vh / 2;
+        if (!(wx > pad && wx < vw - pad && wy > pad + 44 && wy < vh - pad)) {
+          const ang = Math.atan2(wy - vh / 2, wx - vw / 2);
+          const ex = Math.max(32, Math.min(vw - 32, vw / 2 + Math.cos(ang) * (vw * 0.42)));
+          const ey = Math.max(106, Math.min(vh - 96, vh / 2 + Math.sin(ang) * (vh * 0.36)));
+          ctx.save();
+          ctx.translate(ex, ey);
+          ctx.fillStyle = "#fff1f2";
+          ctx.strokeStyle = "#ec4899";
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = "15px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(C.ITEMS[wishItem.type].icon, 0, 1);
+          ctx.restore();
+        }
+      }
+    }
+
     // 瓶蓋歸零時提示 Jerry 櫃子方向
     if (dong.caps <= 0 && stage.locker && lockerCd <= 0) {
       const lx = (stage.locker.x - cam.x) * cam.scale + vw / 2;
@@ -980,13 +1060,13 @@ window.NTUEE_RENDERER = (function () {
   }
 
   function drawMinimap(ctx, vw, vh, state) {
-    if (vw < 580) return;
+    const isNarrow = vw < 580;
     const worldW = state.worldW;
     const worldH = state.worldH;
-    const mw = vw < 820 ? 132 : 186;
+    const mw = isNarrow ? 104 : vw < 820 ? 132 : 186;
     const mh = Math.round(mw * (worldH / worldW));
-    const mx = vw - mw - 16;
-    const my = state.isMobile ? 96 : vh - mh - 18;
+    const mx = vw - mw - (isNarrow ? 10 : 16);
+    const my = state.isMobile || isNarrow ? (isNarrow ? 114 : 96) : vh - mh - 18;
     const sx = mw / worldW;
     const sy = mh / worldH;
 
@@ -1011,10 +1091,11 @@ window.NTUEE_RENDERER = (function () {
       ctx.fillRect(mx + state.stage.locker.x * sx - 3, my + state.stage.locker.y * sy - 3, 6, 6);
     }
     for (const item of state.items) {
+      const isWish = state.cl.wishGift && item.type === state.cl.wishGift;
       const isGift = C.ITEMS[item.type] && C.ITEMS[item.type].isGift;
-      ctx.fillStyle = isGift ? "#fde047" : "rgba(255,255,255,0.58)";
+      ctx.fillStyle = isWish ? "#fde047" : isGift ? "#fbbf24" : "rgba(255,255,255,0.48)";
       ctx.beginPath();
-      ctx.arc(mx + item.x * sx, my + item.y * sy, isGift ? 3 : 1.8, 0, Math.PI * 2);
+      ctx.arc(mx + item.x * sx, my + item.y * sy, isWish ? 4.0 : isGift ? 2.6 : 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const dc of state.decoys) {
@@ -1084,7 +1165,7 @@ window.NTUEE_RENDERER = (function () {
       if (decoys[i].active) drawDecoy(ctx, decoys[i], time);
     }
     for (let i = 0; i < items.length; i++) {
-      drawItem(ctx, items[i], time);
+      drawItem(ctx, items[i], time, cl.wishGift);
     }
 
     const actors = [

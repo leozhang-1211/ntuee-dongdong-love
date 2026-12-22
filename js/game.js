@@ -134,7 +134,7 @@
   function loadSavedDiff() {
     try {
       const saved = localStorage.getItem(DIFF_KEY);
-      if (saved && C.DIFFICULTIES[saved]) return saved;
+      if (saved === "hard") return "hard";
     } catch (_) {
       // ignore storage failure
     }
@@ -244,6 +244,7 @@
       invulnTimer: 0,
       coffeeTimer: 0,
       chickenTimer: 0,
+      xiaoqiuSlowTimer: 0,
       swingTimer: 0,
       swingCd: 0,
       shield: false,
@@ -285,8 +286,8 @@
     xc.wpIndex = 0;
     const villains = [xc];
 
-    // 黃昱翔正式作為壞人夥伴加入每張地圖，聯手包夾董董！
-    if (stage.spawns.partner) {
+    // 劇情模式第 2、3 關立刻有黃昱翔；第 1 關與無限模式 Wave 1 先讓小岑單獨暖身！
+    if (stage.spawns.partner && state.gameMode !== "endless") {
       const partner = makeVillain(stage.spawns.partner.x, stage.spawns.partner.y, "yuxiang", false);
       partner.wpIndex = Math.floor(stage.xiaocenWaypoints.length / 2);
       villains.push(partner);
@@ -303,7 +304,8 @@
       walkPhase: 0,
       wpIndex: idx % Math.max(1, stage.clWaypoints.length),
       pauseTimer: 0.8 + idx * 0.4,
-      actionCd: 0,
+      actionCd: cm.id === "xiaoqiu" ? 1.8 : 0,
+      bonkTimer: 0,
       slideSign: idx % 2 === 0 ? 1 : -1,
       slideLock: 0,
       unstuckTimer: 0,
@@ -389,11 +391,11 @@
     const diff = getDiff();
     state.wave = wave;
     state.maxHp = diff.hp;
-    const waveSpeed = state.gameMode === "endless" ? Math.min(1.85, 1 + (wave - 1) * 0.1) : 1.0;
-    const waveSight = state.gameMode === "endless" ? Math.min(140, (wave - 1) * 18) : 0;
-    const waveLunge = state.gameMode === "endless" ? Math.max(0.5, 1 - (wave - 1) * 0.09) : 1.0;
-    state.speedScale = Math.min(1.9, diff.speedMult * waveSpeed);
-    state.sightBonus = Math.max(-20, diff.sightDelta + waveSight);
+    const waveSpeed = state.gameMode === "endless" ? Math.min(1.95, 1 + (wave - 1) * 0.11) : 1.0;
+    const waveSight = state.gameMode === "endless" ? Math.min(145, (wave - 1) * 18) : 0;
+    const waveLunge = state.gameMode === "endless" ? Math.max(0.48, 1 - (wave - 1) * 0.09) : 1.0;
+    state.speedScale = Math.min(1.95, diff.speedMult * waveSpeed);
+    state.sightBonus = Math.max(-10, diff.sightDelta + waveSight);
     state.lungeCdScale = Math.max(0.42, diff.lungeCdMult * waveLunge);
   }
 
@@ -435,7 +437,8 @@
 
   function computeTargetScale() {
     if (vw < vh) {
-      return Math.max(0.56, Math.min(0.84, vw / 690));
+      // 直向手機拉遠視野，搭配右上迷你雷達與心願箭頭，完整掌握整張地圖！
+      return Math.max(0.44, Math.min(0.68, vw / 790));
     }
     return Math.max(0.70, Math.min(1.08, Math.min(vw / 1080, vh / 680)));
   }
@@ -723,7 +726,7 @@
   }
 
   function spawnEnemyPitch(xc, ang) {
-    const spd = state.difficulty === "hard" ? 455 : state.difficulty === "normal" ? 390 : 330;
+    const spd = state.difficulty === "hard" ? 455 : 385;
     state.enemyProjectiles.push({
       x: xc.x + Math.cos(ang) * 22,
       y: xc.y + Math.sin(ang) * 22,
@@ -732,9 +735,26 @@
       radius: 12,
       life: 2.3,
       reflected: false,
+      owner: "villain",
     });
     sound.playEnemyPitch();
     spawnParticles(xc.x, xc.y, xc.variant === "yuxiang" ? "#f87171" : "#c084fc", 6, "dot");
+  }
+
+  function spawnXiaoQiuPitch(npc, ang) {
+    const spd = 420;
+    state.enemyProjectiles.push({
+      x: npc.x + Math.cos(ang) * 22,
+      y: npc.y + Math.sin(ang) * 22,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      radius: 11,
+      life: 2.1,
+      reflected: false,
+      owner: "xiaoqiu",
+    });
+    sound.playCapThrow(false);
+    spawnParticles(npc.x, npc.y, "#fdba74", 5, "star");
   }
 
   function getMoveInput() {
@@ -792,10 +812,18 @@
     }
 
     let extraBanner = "";
-    if (state.wave === 2 && state.xiaocens.length < 3) {
+    if (state.wave === 2 && state.stage.spawns.partner && !state.xiaocens.some((v) => v.variant === "yuxiang")) {
+      const partner = makeVillain(state.stage.spawns.partner.x, state.stage.spawns.partner.y, "yuxiang", false);
+      AI.say(partner, "我姓岑，嘿嘿來了！", 2.4);
+      state.xiaocens.push(partner);
+      spawnParticles(partner.x, partner.y, "#f87171", 16, "star");
+      addFloat(partner.x, partner.y - 46, "⚠ 黃昱翔登場包夾！", "#b91c1c");
+      sound.playAlert();
+      extraBanner = " · 黃昱翔登場！";
+    } else if (state.wave === 3 && state.xiaocens.length < 3) {
       spawnPhantomXiaoCen();
       extraBanner = " · 紫微聖人登場！";
-    } else if (state.wave === 4 && state.xiaocens.length < 4) {
+    } else if (state.wave === 5 && state.xiaocens.length < 4) {
       spawnPhantomXiaoCen();
       extraBanner = " · 第二尊紫微聖人！";
     }
@@ -1287,7 +1315,56 @@
         continue;
       }
 
-      if (ep.reflected) {
+      if (ep.owner === "xiaoqiu" && !ep.reflected) {
+        // 小邱的失控瓶蓋球：可能隨機打到壞人、其他 NPC 或董董！
+        let hitSomething = false;
+        for (let k = 0; k < state.xiaocens.length; k++) {
+          const xc = state.xiaocens[k];
+          if (P.dist(ep.x, ep.y, xc.x, xc.y) < ep.radius + xc.radius + 4) {
+            xc.state = "stun";
+            xc.stateTimer = Math.max(xc.stateTimer, 1.25);
+            state.strikeouts += 1;
+            const pts = bumpScore(130);
+            sound.playBatCrack(false);
+            spawnParticles(xc.x, xc.y, "#fde047", 10, "star");
+            addFloat(xc.x, xc.y - 46, `⚾ 小邱誤擊壞人！+${pts}`, "#ea580c");
+            hitSomething = true;
+            break;
+          }
+        }
+        if (!hitSomething) {
+          for (let k = 0; k < state.npcs.length; k++) {
+            const npc = state.npcs[k];
+            if (npc.id === "xiaoqiu") continue;
+            if (P.dist(ep.x, ep.y, npc.x, npc.y) < ep.radius + npc.radius + 4) {
+              npc.bonkTimer = 1.4;
+              AI.say(npc, "痛啦小邱！", 1.7);
+              addFloat(npc.x, npc.y - 38, "⚾ 哎呦！被小邱打到", "#ea580c");
+              spawnParticles(npc.x, npc.y, "#fdba74", 8, "star");
+              sound.playStun();
+              hitSomething = true;
+              break;
+            }
+          }
+        }
+        if (!hitSomething && P.dist(ep.x, ep.y, d.x, d.y) < ep.radius + d.radius - 2) {
+          if (d.dashTimer > 0) {
+            addFloat(d.x, d.y - 42, "⚡ 閃開小邱飛球！", "#0284c7");
+            sound.playNearMiss();
+          } else {
+            const push = P.normalize(d.x - ep.x, d.y - ep.y);
+            d.vx += push.x * 240;
+            d.vy += push.y * 240;
+            d.xiaoqiuSlowTimer = 0.75;
+            sound.playBatCrack(false);
+            addShake(4);
+            addFloat(d.x, d.y - 42, "⚾ 被小邱打到啦（減速）", "#ea580c");
+            spawnParticles(d.x, d.y, "#fdba74", 8, "star");
+          }
+          hitSomething = true;
+        }
+        if (hitSomething) state.enemyProjectiles.splice(i, 1);
+      } else if (ep.reflected) {
         let hitEnemy = false;
         for (let k = 0; k < state.xiaocens.length; k++) {
           const xc = state.xiaocens[k];
@@ -1481,6 +1558,7 @@
     if (d.invulnTimer > 0) d.invulnTimer = Math.max(0, d.invulnTimer - dt);
     if (d.coffeeTimer > 0) d.coffeeTimer = Math.max(0, d.coffeeTimer - dt);
     if (d.chickenTimer > 0) d.chickenTimer = Math.max(0, d.chickenTimer - dt);
+    if (d.xiaoqiuSlowTimer > 0) d.xiaoqiuSlowTimer = Math.max(0, d.xiaoqiuSlowTimer - dt);
     if (d.swingTimer > 0) d.swingTimer = Math.max(0, d.swingTimer - dt);
     if (d.swingCd > 0) d.swingCd = Math.max(0, d.swingCd - dt);
     if (d.decoyCd > 0) d.decoyCd = Math.max(0, d.decoyCd - dt);
@@ -1513,6 +1591,7 @@
       let mult = 1.0;
       if (d.coffeeTimer > 0) mult = Math.max(mult, C.PLAYER.coffeeMult);
       if (d.chickenTimer > 0) mult = Math.max(mult, C.PLAYER.chickenMult);
+      if (d.xiaoqiuSlowTimer > 0) mult *= 0.65;
       if (state.combo >= 5) mult *= 1.08;
       const targetVx = mv.x * C.PLAYER.speed * mult;
       const targetVy = mv.y * C.PLAYER.speed * mult;
@@ -1537,9 +1616,10 @@
     updateLocker(dt);
 
     // 撿取道具
+    const pickRadius = d.radius + (state.isMobile ? 30 : 24);
     for (let i = state.items.length - 1; i >= 0; i--) {
       const it = state.items[i];
-      if (P.dist(d.x, d.y, it.x, it.y) < d.radius + 22) {
+      if (P.dist(d.x, d.y, it.x, it.y) < pickRadius) {
         const def = C.ITEMS[it.type];
         if (def.isGift) {
           const wishId = state.cl.wishGift;
@@ -1644,9 +1724,9 @@
     }
     for (let i = 0; i < state.npcs.length; i++) {
       AI.updateNPC(state.npcs[i], dt, {
-        dong: d, xiaocens: state.xiaocens, stage: state.stage,
+        dong: d, xiaocens: state.xiaocens, npcs: state.npcs, stage: state.stage,
         isAttract: false, worldW: state.worldW, worldH: state.worldH,
-        sound, spawnParticles, addFloat, bumpScore,
+        sound, spawnParticles, addFloat, bumpScore, onXiaoQiuPitch: spawnXiaoQiuPitch,
       });
     }
 
