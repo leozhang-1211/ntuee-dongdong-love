@@ -30,7 +30,6 @@
   const elGiftIcon = document.getElementById("hud-gift-icon");
   const elGiftName = document.getElementById("hud-gift-name");
   const elStrikeouts = document.getElementById("hud-strikeouts");
-  const elNextBase = document.getElementById("hud-next-base");
   const elStaminaFill = document.getElementById("hud-stamina-fill");
   const elDecoys = document.getElementById("hud-decoys");
   const elDecoyBtn = document.getElementById("btn-decoy-hud");
@@ -106,7 +105,6 @@
     hitStreak: 0,
     hitStreakTimer: 0,
     homeRuns: 0,
-    nextBaseIndex: 0,
     lockerCd: 0,
     shake: 0,
     hitstop: 0,
@@ -245,7 +243,6 @@
       invulnTimer: 0,
       coffeeTimer: 0,
       chickenTimer: 0,
-      baseBurstTimer: 0,
       swingTimer: 0,
       swingCd: 0,
       shield: false,
@@ -465,7 +462,6 @@
     state.enemyProjectiles = [];
     state.particles = [];
     state.floats = [];
-    state.nextBaseIndex = 0;
     state.lockerCd = 0;
     state.itemRespawnTimer = 1.6;
     state.comboTimer = 0;
@@ -1022,9 +1018,7 @@
       elGiftPill.classList.toggle("holding", state.confessPhase);
     }
 
-    const nextBase = state.stage.bases && state.stage.bases[state.nextBaseIndex];
-    elStrikeouts.textContent = `K${state.strikeouts}`;
-    elNextBase.textContent = nextBase ? (state.nextBaseIndex === 3 ? "衝🏠" : `跑${nextBase.label}`) : "";
+    elStrikeouts.textContent = `⚾ K${state.strikeouts}`;
 
     const staminaPct = `${Math.round((d.stamina / C.PLAYER.staminaMax) * 100)}%`;
     elStaminaFill.style.width = staminaPct;
@@ -1044,8 +1038,8 @@
     elTouchCapText.textContent = d.caps > 0 ? curCap.short : "揮擊";
     elTouchCap.classList.toggle("empty", d.caps <= 0);
 
-    const speedActive = d.coffeeTimer > 0 || d.chickenTimer > 0 || d.baseBurstTimer > 0;
-    const speedTxt = d.coffeeTimer > 0 ? "☕ 咖啡加速" : d.chickenTimer > 0 ? "🍗 雞排加速" : "🏃 跑壘衝刺";
+    const speedActive = d.coffeeTimer > 0 || d.chickenTimer > 0;
+    const speedTxt = d.coffeeTimer > 0 ? "☕ 咖啡加速" : "🍗 雞排加速";
     elBuffSpeed.classList.toggle("hidden", !speedActive);
     elMobileSpeed.classList.toggle("hidden", !speedActive);
     if (speedActive) {
@@ -1315,7 +1309,7 @@
     return false;
   }
 
-  function updateBasesAndLocker(dt) {
+  function updateLocker(dt) {
     const d = state.dong;
     if (state.lockerCd > 0) state.lockerCd = Math.max(0, state.lockerCd - dt);
 
@@ -1331,35 +1325,6 @@
         AI.say(d, "Jerry 櫃子裡有瓶蓋！", 1.7);
       }
     }
-
-    const bases = state.stage.bases;
-    if (bases && bases.length >= 4) {
-      const b = bases[state.nextBaseIndex];
-      if (P.dist(d.x, d.y, b.x, b.y) < 44) {
-        const baseNum = state.nextBaseIndex + 1;
-        sound.playBaseStep(baseNum);
-        d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 34);
-        d.baseBurstTimer = Math.max(d.baseBurstTimer, C.PLAYER.baseBurstDuration);
-
-        if (baseNum < 4) {
-          const pts = bumpScore(90);
-          addFloat(b.x, b.y - 34, `✅ ${b.label} 輔助加速 +${pts}`, "#d97706");
-          spawnParticles(b.x, b.y, "#facc15", 8, "star");
-          state.nextBaseIndex = baseNum;
-        } else {
-          state.homeRuns += 1;
-          state.nextBaseIndex = 0;
-          state.affection = Math.min(100, state.affection + 5);
-          addCap(d, "homerun");
-          const pts = bumpScore(320);
-          spawnYellowRibbons(b.x, b.y, 18);
-          addFloat(b.x, b.y - 46, `🏠 回本壘！+5%心動 +金蓋 +${pts}`, "#be185d");
-          AI.say(d, AI.pickRandom(C.QUOTES.dongHomeRun), 2.0);
-          handleAffectionThreshold();
-        }
-      }
-    }
-    return false;
   }
 
   function update(dt) {
@@ -1473,7 +1438,6 @@
     if (d.invulnTimer > 0) d.invulnTimer = Math.max(0, d.invulnTimer - dt);
     if (d.coffeeTimer > 0) d.coffeeTimer = Math.max(0, d.coffeeTimer - dt);
     if (d.chickenTimer > 0) d.chickenTimer = Math.max(0, d.chickenTimer - dt);
-    if (d.baseBurstTimer > 0) d.baseBurstTimer = Math.max(0, d.baseBurstTimer - dt);
     if (d.swingTimer > 0) d.swingTimer = Math.max(0, d.swingTimer - dt);
     if (d.swingCd > 0) d.swingCd = Math.max(0, d.swingCd - dt);
     if (d.decoyCd > 0) d.decoyCd = Math.max(0, d.decoyCd - dt);
@@ -1499,7 +1463,6 @@
       let mult = 1.0;
       if (d.coffeeTimer > 0) mult = Math.max(mult, C.PLAYER.coffeeMult);
       if (d.chickenTimer > 0) mult = Math.max(mult, C.PLAYER.chickenMult);
-      if (d.baseBurstTimer > 0) mult = Math.max(mult, 1.2);
       if (state.combo >= 5) mult *= 1.08;
       const targetVx = mv.x * C.PLAYER.speed * mult;
       const targetVy = mv.y * C.PLAYER.speed * mult;
@@ -1521,7 +1484,7 @@
       d.walkPhase += dt * (spd * 0.055);
     }
 
-    updateBasesAndLocker(dt);
+    updateLocker(dt);
 
     // 撿取道具
     for (let i = state.items.length - 1; i >= 0; i--) {

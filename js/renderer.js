@@ -29,56 +29,69 @@ window.NTUEE_RENDERER = (function () {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, worldW, worldH);
 
-    ctx.strokeStyle = "rgba(120, 108, 88, 0.08)";
-    ctx.lineWidth = 1;
-    const step = 64;
-    ctx.beginPath();
-    for (let x = 0; x <= worldW; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, worldH);
-    }
-    for (let y = 0; y <= worldH; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(worldW, y);
-    }
-    ctx.stroke();
-
+    // 先繪製草坪、石板廣場、林蔭步道與柔和水彩感分區（取消全圖刺眼網格）
     for (let i = 0; i < stage.zones.length; i++) {
       const z = stage.zones[i];
-      if (z.type === "plaza") {
-        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
-        ctx.fillStyle = stage.pathColor;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(160, 145, 120, 0.25)";
-        ctx.lineWidth = 4;
-        ctx.stroke();
-      } else if (z.type === "lawn") {
+      if (z.type === "lawn") {
         roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
         ctx.fillStyle = stage.lawnColor;
         ctx.fill();
         ctx.strokeStyle = stage.lawnBorder;
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 4;
         ctx.stroke();
-        ctx.fillStyle = "rgba(255,255,255,0.16)";
-        for (let k = 0; k < 10; k++) {
-          const gx = z.x + 28 + ((k * 73) % Math.max(40, z.w - 56));
-          const gy = z.y + 24 + ((k * 47) % Math.max(40, z.h - 48));
+        // 柔和草皮紋理點綴
+        ctx.fillStyle = "rgba(255, 255, 255, 0.11)";
+        const tufts = Math.min(18, Math.floor((z.w * z.h) / 68000));
+        for (let k = 0; k < tufts; k++) {
+          const gx = z.x + 54 + ((k * 197 + 41) % Math.max(60, z.w - 108));
+          const gy = z.y + 48 + ((k * 131 + 29) % Math.max(60, z.h - 96));
           ctx.beginPath();
-          ctx.arc(gx, gy, 5, 0, Math.PI * 2);
+          ctx.ellipse(gx, gy, 10, 5, 0, 0, Math.PI * 2);
           ctx.fill();
         }
+      } else if (z.type === "plaza") {
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.fillStyle = stage.pathColor;
+        ctx.fill();
+        // 僅在石板廣場內繪製細緻柔和的磚縫
+        ctx.save();
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(148, 132, 108, 0.11)";
+        ctx.lineWidth = 1.2;
+        const step = 80;
+        ctx.beginPath();
+        for (let x = z.x; x <= z.x + z.w; x += step) {
+          ctx.moveTo(x, z.y);
+          ctx.lineTo(x, z.y + z.h);
+        }
+        for (let y = z.y; y <= z.y + z.h; y += step) {
+          ctx.moveTo(z.x, y);
+          ctx.lineTo(z.x + z.w, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
+        ctx.strokeStyle = "rgba(160, 143, 118, 0.34)";
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      } else if (z.type === "walkway") {
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r || 10);
+        ctx.fillStyle = stage.theme === "sunset" ? "#f5e8dd" : "#f7f1e5";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(168, 152, 128, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
       } else if (z.type === "carpet") {
         roundRectPath(ctx, z.x, z.y, z.w, z.h, z.r);
-        ctx.fillStyle = stage.theme === "sunset" ? "rgba(244, 114, 182, 0.18)" : "rgba(59, 130, 246, 0.10)";
+        ctx.fillStyle = stage.theme === "sunset" ? "rgba(244, 114, 182, 0.14)" : "rgba(59, 130, 246, 0.065)";
         ctx.fill();
-        ctx.setLineDash([10, 8]);
-        ctx.strokeStyle = stage.theme === "sunset" ? "rgba(236, 72, 153, 0.35)" : "rgba(29, 78, 216, 0.24)";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = stage.theme === "sunset" ? "rgba(219, 39, 119, 0.22)" : "rgba(37, 99, 235, 0.14)";
+        ctx.lineWidth = 2;
         ctx.stroke();
-        ctx.setLineDash([]);
         if (z.label) {
-          ctx.fillStyle = stage.theme === "sunset" ? "rgba(157, 23, 77, 0.55)" : "rgba(30, 64, 175, 0.48)";
-          ctx.font = '800 20px "Noto Sans TC", sans-serif';
+          ctx.fillStyle = stage.theme === "sunset" ? "rgba(157, 23, 77, 0.50)" : "rgba(51, 78, 120, 0.42)";
+          ctx.font = '800 18px "Noto Sans TC", sans-serif';
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(z.label, z.x + z.w / 2, z.y + z.h / 2);
@@ -87,34 +100,36 @@ window.NTUEE_RENDERER = (function () {
     }
 
     const m = C.WALL_MARGIN;
-    ctx.strokeStyle = stage.theme === "sunset" ? "#6d4c41" : "#5e7a52";
+    ctx.strokeStyle = stage.theme === "sunset" ? "#7a5c4e" : "#627d57";
     ctx.lineWidth = m * 2;
     ctx.strokeRect(0, 0, worldW, worldH);
-    ctx.strokeStyle = stage.theme === "sunset" ? "#d97757" : "#4b6440";
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = stage.theme === "sunset" ? "#c98b6f" : "#516b46";
+    ctx.lineWidth = 4;
     ctx.strokeRect(m, m, worldW - m * 2, worldH - m * 2);
 
     for (let i = 0; i < stage.decor.length; i++) {
       const d = stage.decor[i];
       if (d.type === "lamp") {
-        const glow = stage.theme === "afternoon" ? 0.10 : stage.theme === "golden" ? 0.22 : 0.32;
-        const rad = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, 70);
+        const glow = stage.theme === "afternoon" ? 0.10 : stage.theme === "golden" ? 0.22 : 0.30;
+        const rad = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, 68);
         rad.addColorStop(0, `rgba(254, 240, 138, ${glow + Math.sin(time * 2 + i) * 0.02})`);
         rad.addColorStop(1, "rgba(254, 240, 138, 0)");
         ctx.fillStyle = rad;
         ctx.beginPath();
-        ctx.arc(d.x, d.y, 70, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y, 68, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#334155";
+        ctx.fillStyle = "#475569";
         ctx.beginPath();
-        ctx.arc(d.x, d.y, 7, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y, 6.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#fef08a";
         ctx.beginPath();
-        ctx.arc(d.x, d.y, 4, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y, 3.8, 0, Math.PI * 2);
         ctx.fill();
       } else if (d.type === "flower") {
-        const colors = ["#fb7185", "#facc15", "#f472b6", "#38bdf8"];
+        const colors = stage.theme === "sunset"
+          ? ["#fda4af", "#fbcfe8", "#fde68a", "#f9a8d4"]
+          : ["#fda4af", "#fde047", "#f9a8d4", "#bae6fd"];
         for (let k = 0; k < 5; k++) {
           const ang = k * 1.25 + i;
           ctx.fillStyle = colors[(k + i) % colors.length];
@@ -141,13 +156,18 @@ window.NTUEE_RENDERER = (function () {
         ctx.fillRect(ob.x + 28 + i * 48, ob.y + ob.h - 24, 30, 14);
       }
       const rg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h - 22);
-      rg.addColorStop(0, ob.roof || "#3b82f6");
-      rg.addColorStop(1, "#1e3a8a");
+      rg.addColorStop(0, ob.roof || "#4270b8");
+      rg.addColorStop(1, ob.roofDark || "#24437a");
       ctx.fillStyle = rg;
       roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h - 24, 14);
       ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.45)";
-      ctx.lineWidth = 3;
+      // 柔和屋頂天窗高光條
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      roundRectPath(ctx, ob.x + 24, ob.y + 12, ob.w - 48, 12, 6);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.40)";
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h - 24, 14);
       ctx.stroke();
       ctx.fillStyle = "#fff";
       ctx.font = '900 22px "Noto Sans TC", sans-serif';
@@ -260,13 +280,20 @@ window.NTUEE_RENDERER = (function () {
         ctx.fill();
       }
     } else if (ob.type === "lake") {
-      ctx.fillStyle = "#92400e";
-      roundRectPath(ctx, ob.x - 10, ob.y - 10, ob.w + 20, ob.h + 20, 110);
+      // 柔和淡石岸邊，取代原本厚重深咖啡色外框
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+      roundRectPath(ctx, ob.x - 10, ob.y - 6, ob.w + 24, ob.h + 24, 118);
       ctx.fill();
+      ctx.fillStyle = "#e5d5bc";
+      ctx.strokeStyle = "#c4b092";
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, ob.x - 11, ob.y - 11, ob.w + 22, ob.h + 22, 112);
+      ctx.fill();
+      ctx.stroke();
       const wg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
-      wg.addColorStop(0, "#38bdf8");
-      wg.addColorStop(0.55, "#0284c7");
-      wg.addColorStop(1, "#6366f1");
+      wg.addColorStop(0, "#56b7e6");
+      wg.addColorStop(0.55, "#2b8ec2");
+      wg.addColorStop(1, "#5c7bc9");
       roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 102);
       ctx.fillStyle = wg;
       ctx.fill();
@@ -425,59 +452,6 @@ window.NTUEE_RENDERER = (function () {
     ctx.lineWidth = 3;
     ctx.strokeText("maj? 誘餌", 0, -28);
     ctx.fillText("maj? 誘餌", 0, -28);
-    ctx.restore();
-  }
-
-  function drawBaseballDiamond(ctx, stage, nextBaseIndex, time) {
-    const bases = stage.bases;
-    if (!bases || bases.length < 4) return;
-
-    ctx.save();
-    // 淡淡的內野壘線
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.52)";
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.moveTo(bases[3].x, bases[3].y);
-    ctx.lineTo(bases[0].x, bases[0].y);
-    ctx.lineTo(bases[1].x, bases[1].y);
-    ctx.lineTo(bases[2].x, bases[2].y);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    for (let i = 0; i < bases.length; i++) {
-      const b = bases[i];
-      const isNext = i === nextBaseIndex;
-      const isDone = i < nextBaseIndex;
-      const isHome = i === 3;
-      const pulse = 1 + Math.sin(time * 7) * 0.14;
-
-      if (isNext) {
-        ctx.strokeStyle = isHome ? "rgba(236, 72, 153, 0.85)" : "rgba(245, 158, 11, 0.88)";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, 28 * pulse, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(isHome ? 0 : Math.PI / 4);
-      ctx.fillStyle = isNext ? (isHome ? "#fce7f3" : "#fef08a") : isDone ? "#dcfce7" : "#f8fafc";
-      ctx.strokeStyle = isNext ? (isHome ? "#db2777" : "#d97706") : isDone ? "#16a34a" : "#94a3b8";
-      ctx.lineWidth = isNext ? 3.5 : 2.2;
-      roundRectPath(ctx, -14, -14, 28, 28, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.font = '900 11.5px "Outfit", "Noto Sans TC", sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = isNext ? (isHome ? "#be185d" : "#92400e") : isDone ? "#15803d" : "#475569";
-      ctx.fillText(isHome ? "🏠" : b.label, b.x, b.y + 0.5);
-    }
     ctx.restore();
   }
 
@@ -1079,7 +1053,7 @@ window.NTUEE_RENDERER = (function () {
     const {
       stage, cam, time, dong, cl, xiaocens, npcs, items, decoys,
       projectiles, enemyProjectiles, particles, floats, worldW, worldH,
-      nextBaseIndex, lockerCd, combo, confessPhase,
+      lockerCd, combo, confessPhase,
     } = state;
     cl.confessSpotlight = Boolean(confessPhase);
 
@@ -1093,7 +1067,6 @@ window.NTUEE_RENDERER = (function () {
     ctx.translate(-cam.x, -cam.y);
 
     drawGround(ctx, stage, time, worldW, worldH);
-    drawBaseballDiamond(ctx, stage, nextBaseIndex || 0, time);
     drawLocker(ctx, stage.locker, lockerCd || 0, time);
     for (let i = 0; i < stage.obstacles.length; i++) {
       drawObstacle(ctx, stage.obstacles[i], stage, time);

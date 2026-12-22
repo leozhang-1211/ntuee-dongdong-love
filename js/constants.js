@@ -31,7 +31,6 @@ window.NTUEE_CONSTANTS = {
     swingCooldown: 0.45,
     lockerCooldown: 14.0,
     lockerRefill: 2,
-    baseBurstDuration: 1.2,
   },
 
   DIFFICULTIES: {
