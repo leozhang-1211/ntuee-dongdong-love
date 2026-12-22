@@ -5,6 +5,8 @@ window.NTUEE_CONSTANTS = {
   ENDLESS_W: 2400,
   ENDLESS_H: 1560,
   WALL_MARGIN: 34,
+  // 貼上 Google Apps Script Web App 部署網址（結尾為 /exec）即可啟用全服共用排行榜
+  LEADERBOARD_API_URL: "",
 
   PLAYER: {
     radius: 20,

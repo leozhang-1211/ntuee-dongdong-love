@@ -949,8 +949,12 @@
     }
   }
 
-  function renderBoard() {
-    const list = loadBoard();
+  function isCloudBoard() {
+    const u = (C.LEADERBOARD_API_URL || "").trim();
+    return u.startsWith("https://");
+  }
+
+  function renderBoardRows(list) {
     const container = document.getElementById("board-list");
     if (!list.length) {
       container.innerHTML = `<div class="story-quote" style="text-align:center;margin:16px 0;">還沒有紀錄～快搶下台大電機第一名！</div>`;
@@ -974,6 +978,32 @@
         </div>
       `;
     }).join("");
+  }
+
+  async function renderBoard() {
+    const statusEl = document.getElementById("board-status");
+    const clearBtn = document.getElementById("btn-clear-board");
+    const cloud = isCloudBoard();
+    clearBtn.classList.toggle("hidden", cloud);
+
+    renderBoardRows(loadBoard());
+    if (!cloud) {
+      statusEl.textContent = "💾 本機排行榜（僅顯示此裝置紀錄）";
+      return;
+    }
+    statusEl.textContent = "⏳ 正在讀取全服雲端排行榜…";
+    try {
+      const resp = await fetch(C.LEADERBOARD_API_URL.trim(), { method: "GET" });
+      const data = await resp.json();
+      if (data && data.ok && Array.isArray(data.rows)) {
+        renderBoardRows(data.rows);
+        statusEl.textContent = `☁️ 全服共用排行榜（前 ${data.rows.length} 名）`;
+      } else {
+        throw new Error("Invalid response");
+      }
+    } catch (_) {
+      statusEl.textContent = "⚠ 雲端暫時無法連線，先顯示本機紀錄";
+    }
   }
 
   function escapeHtml(s) {
@@ -1941,16 +1971,56 @@
     sound.playClick();
   });
 
-  document.getElementById("save-score-form").addEventListener("submit", (e) => {
+  document.getElementById("save-score-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!lastRunRecord) return;
+    const form = document.getElementById("save-score-form");
+    const msgEl = document.getElementById("save-msg");
+    const submitBtn = form.querySelector('button[type="submit"]');
     const rawName = document.getElementById("player-name").value.trim() || "董庭維";
+    const entry = { ...lastRunRecord, name: rawName };
+
+    // 先寫入本機備援
     const list = loadBoard();
-    list.push({ ...lastRunRecord, name: rawName });
+    list.push(entry);
     list.sort((a, b) => (b.score - a.score) || ((b.wave || 0) - (a.wave || 0)) || (a.timeSec - b.timeSec));
     saveBoard(list);
-    document.getElementById("save-score-form").classList.add("hidden");
-    document.getElementById("save-msg").classList.remove("hidden");
+
+    if (!isCloudBoard()) {
+      form.classList.add("hidden");
+      msgEl.textContent = "💾 已登錄本機排行榜！";
+      msgEl.classList.remove("hidden");
+      sound.playPickup(3);
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "上傳中…";
+    }
+    try {
+      // 使用 text/plain 避免 Google Apps Script 拒絕 CORS OPTIONS 預檢
+      const resp = await fetch(C.LEADERBOARD_API_URL.trim(), {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(entry),
+      });
+      const data = await resp.json();
+      if (data && data.ok) {
+        msgEl.textContent = "☁️ 已登錄全服共用排行榜！";
+      } else {
+        throw new Error("Save failed");
+      }
+    } catch (_) {
+      msgEl.textContent = "⚠ 雲端暫時無法連線，已先存於本機紀錄！";
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "登錄排行榜";
+      }
+    }
+    form.classList.add("hidden");
+    msgEl.classList.remove("hidden");
     sound.playPickup(3);
   });
 
