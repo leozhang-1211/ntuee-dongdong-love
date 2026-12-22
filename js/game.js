@@ -723,7 +723,7 @@
   }
 
   function spawnEnemyPitch(xc, ang) {
-    const spd = state.difficulty === "hard" ? 415 : state.difficulty === "normal" ? 355 : 295;
+    const spd = state.difficulty === "hard" ? 455 : state.difficulty === "normal" ? 390 : 330;
     state.enemyProjectiles.push({
       x: xc.x + Math.cos(ang) * 22,
       y: xc.y + Math.sin(ang) * 22,
@@ -1512,13 +1512,25 @@
       if (P.dist(d.x, d.y, it.x, it.y) < d.radius + 22) {
         const def = C.ITEMS[it.type];
         if (def.isGift) {
-          const isWish = state.cl.wishGift && it.type === state.cl.wishGift;
-          const gained = bumpScore(isWish ? 180 : 100);
-          addFloat(it.x, it.y - 26, isWish ? `💖 心願${def.short}！快送 CL +${gained}` : `拿到 ${def.short}！+${gained}`, isWish ? "#be185d" : def.color);
+          const wishId = state.cl.wishGift;
+          const isWish = Boolean(wishId && it.type === wishId);
+          // 如果手上已經拿著 CL 指定的正確道具，經過錯誤道具不要誤覆蓋！
+          if (!isWish && d.holdingGift && d.holdingGift === wishId) {
+            continue;
+          }
+          if (isWish) {
+            const gained = bumpScore(180);
+            addFloat(it.x, it.y - 26, `💖 正確！${def.short} 快送 CL +${gained}`, "#be185d");
+            sound.playGiftPickup();
+            spawnParticles(it.x, it.y, "#ec4899", 13, "heart");
+            if (Math.random() < 0.7) AI.say(d, AI.pickRandom(C.QUOTES.dongGiftPickup), 1.9);
+          } else {
+            // 拿錯道具：完全不加分、不累加 combo，並提示正確指定道具！
+            const wishDef = C.ITEMS[wishId];
+            addFloat(it.x, it.y - 26, `⚠ 拿錯 ${def.short}（+0）· 要 ${wishDef ? wishDef.icon + wishDef.short : ""}`, "#64748b");
+            sound.playClick();
+          }
           d.holdingGift = it.type;
-          sound.playGiftPickup();
-          spawnParticles(it.x, it.y, isWish ? "#ec4899" : def.color, isWish ? 13 : 9, isWish ? "heart" : "star");
-          if (Math.random() < 0.65) AI.say(d, AI.pickRandom(C.QUOTES.dongGiftPickup), 1.9);
         } else {
           const gained = bumpScore(def.score);
           sound.playPickup(state.combo);
@@ -1662,13 +1674,13 @@
         state.cl.escapeTarget = farWps[Math.floor(Math.random() * Math.min(2, farWps.length))];
         handleAffectionThreshold();
       } else {
-        // 空手或拿錯道具：完全不加分，保留手上的道具並明確提醒要拿哪個！
+        // 空手或拿錯道具：完全不加分、不加心動、不衝 combo，並明確提醒要拿哪個！
         state.cl.loveCooldown = 1.9;
         const wrongName = holding ? C.ITEMS[holding].short : "";
         const hint = holding
           ? `不是${wrongName}！我要${wishDef.icon}${wishDef.short}`
           : `先拿${wishDef.icon}${wishDef.short}給我才加分喔！`;
-        addFloat(state.cl.x, state.cl.y - 46, `⚠ 需拿 ${wishDef.icon}${wishDef.short}！`, "#be185d");
+        addFloat(state.cl.x, state.cl.y - 46, `⚠ 拿錯（+0）！需拿 ${wishDef.icon}${wishDef.short}`, "#be185d");
         AI.say(state.cl, hint, 2.2);
         AI.say(d, AI.pickRandom(C.QUOTES.dongConfess), 1.8);
       }
