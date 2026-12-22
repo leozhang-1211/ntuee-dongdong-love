@@ -771,22 +771,28 @@ window.NTUEE_RENDERER = (function () {
       ctx.fillText(iconMap[actor.id] || "", 19, -8);
     }
 
-    // CL 心願禮物氣泡（提示哪份禮物加乘最高！）
+    // CL 心願禮物氣泡（放大＋粉紅光環，讓玩家一眼看出必須拿這份道具才加分！）
     if (role === "cl" && actor.wishGift && !actor.confessSpotlight) {
       const wg = C.ITEMS[actor.wishGift];
       if (wg) {
-        const wy = -26 + Math.sin(time * 5) * 2.5;
-        ctx.fillStyle = "rgba(255,255,255,0.95)";
-        ctx.strokeStyle = "#ec4899";
-        ctx.lineWidth = 2;
+        const wy = -28 + Math.sin(time * 5.2) * 3;
+        const pulse = 1 + Math.sin(time * 6) * 0.14;
+        ctx.strokeStyle = "rgba(236, 72, 153, 0.55)";
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(26, wy, 13, 0, Math.PI * 2);
+        ctx.arc(27, wy, 17 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.97)";
+        ctx.strokeStyle = "#db2777";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(27, wy, 15, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.font = "14px sans-serif";
+        ctx.font = "16px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(wg.icon, 26, wy + 1);
+        ctx.fillText(wg.icon, 27, wy + 1);
       }
     }
 

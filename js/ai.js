@@ -115,11 +115,14 @@ window.NTUEE_AI = (function () {
     let speed = stage.clIdleSpeed;
 
     if (!isAttract && dDong < 185 && cl.loveCooldown <= 0 && dong.holdingGift) {
-      speed = stage.clIdleSpeed * 0.28;
-      cl.angle = Math.atan2(dong.y - cl.y, dong.x - cl.x);
+      const isWish = cl.wishGift && dong.holdingGift === cl.wishGift;
+      if (isWish) {
+        speed = stage.clIdleSpeed * 0.25;
+        cl.angle = Math.atan2(dong.y - cl.y, dong.x - cl.x);
+      }
       if (cl.bubbleTimer <= 0) {
-        const isWish = cl.wishGift && dong.holdingGift === cl.wishGift;
-        say(cl, isWish ? "哇！這就是我想收到的耶💖" : "欸？你手上拿什麼～", 1.7);
+        const wg = C.ITEMS[cl.wishGift];
+        say(cl, isWish ? `對！就是${wg.icon}${wg.short}，快拿給我💖` : `不是這個啦～我想要${wg.icon}${wg.short}！`, 1.8);
       }
     } else if (cl.shyTimer > 0) {
       speed = stage.clShySpeed;
@@ -175,6 +178,7 @@ window.NTUEE_AI = (function () {
     } = ctx;
 
     if (xc.bubbleTimer > 0) xc.bubbleTimer = Math.max(0, xc.bubbleTimer - dt);
+    if (xc.chatterTimer > 0) xc.chatterTimer = Math.max(0, xc.chatterTimer - dt);
     if (xc.lungeCooldown > 0) xc.lungeCooldown = Math.max(0, xc.lungeCooldown - dt);
     if (xc.pitchCooldown > 0) xc.pitchCooldown = Math.max(0, xc.pitchCooldown - dt);
     if (xc.slowTimer > 0) xc.slowTimer = Math.max(0, xc.slowTimer - dt);
@@ -313,9 +317,14 @@ window.NTUEE_AI = (function () {
         xc.stateTimer = C.XIAOCEN.suspiciousDuration;
         xc.lastSeen = { x: dong.x, y: dong.y };
         xc.angle = angleToDong;
-        say(xc, pickRandom(getVillainQuotes(xc, "suspicious")), 0.9);
+        say(xc, pickRandom(getVillainQuotes(xc, "suspicious")), 1.2);
         sound.playAlert();
       } else {
+        // 小岑持續跟董董告白、黃昱翔持續喊「我姓岑」「嘿嘿」騷擾！
+        if (!isAttract && (xc.chatterTimer || 0) <= 0 && xc.bubbleTimer <= 0) {
+          xc.chatterTimer = xc.variant === "yuxiang" ? 3.2 + Math.random() * 1.1 : 3.6 + Math.random() * 1.3;
+          say(xc, pickRandom(getVillainQuotes(xc, "patrol")), 2.4);
+        }
         const wp = stage.xiaocenWaypoints[xc.wpIndex % stage.xiaocenWaypoints.length];
         const steer = P.steerAroundObstacles(xc, wp.x, wp.y, stage.obstacles, worldW, worldH);
         if (steer.distToTarget < 44) {
@@ -354,6 +363,10 @@ window.NTUEE_AI = (function () {
     }
 
     if (xc.state === "chase") {
+      if (!isAttract && (xc.chatterTimer || 0) <= 0 && xc.bubbleTimer <= 0) {
+        xc.chatterTimer = xc.variant === "yuxiang" ? 2.5 + Math.random() * 0.9 : 2.9 + Math.random() * 1.0;
+        say(xc, pickRandom(getVillainQuotes(xc, "chase")), 2.2);
+      }
       if (canSee) {
         xc.lastSeen = { x: dong.x, y: dong.y };
         xc.chaseMemory = 3.8;

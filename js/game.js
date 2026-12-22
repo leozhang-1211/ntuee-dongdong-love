@@ -223,6 +223,7 @@
       unstuckTimer: 0,
       bubble: "",
       bubbleTimer: 0,
+      chatterTimer: variant === "yuxiang" ? 1.4 : 2.1,
     };
   }
 
@@ -254,6 +255,7 @@
       capCd: 0,
       bubble: "",
       bubbleTimer: 0,
+      confessTimer: 2.2,
     };
     for (let i = 0; i < C.PLAYER.startCaps; i++) addCap(d, "straight");
 
@@ -402,7 +404,15 @@
     return diff.id === "hard" ? true : state.stageIndex >= 1;
   }
 
+  function ensureWishGiftOnMap() {
+    if (!state.cl || !state.cl.wishGift || !state.dong) return;
+    if (state.dong.holdingGift === state.cl.wishGift) return;
+    if (state.items.some((it) => it.type === state.cl.wishGift)) return;
+    spawnItem(state.cl.wishGift);
+  }
+
   function seedStageItems() {
+    if (state.cl && state.cl.wishGift) spawnItem(state.cl.wishGift);
     spawnItem("boba");
     spawnItem("rose");
     spawnItem("hotpot");
@@ -791,6 +801,7 @@
     }
 
     if (!state.items.some((it) => C.ITEMS[it.type].isGift)) spawnItem(state.cl.wishGift);
+    ensureWishGiftOnMap();
     while (state.items.length < state.stage.targetItems) spawnItem();
 
     state.waveBannerText = `💖 Wave ${state.wave}！+${waveBonus} · 回 1❤${extraBanner}`;
@@ -798,8 +809,8 @@
     spawnParticles(state.cl.x, state.cl.y, "#ec4899", 18, "heart");
     addShake(7);
     sound.playStageClear();
-    AI.say(d, "即將入帳🥳", 2.0);
-    AI.say(state.cl, `Wave ${state.wave} 想喝/吃${C.ITEMS[state.cl.wishGift].icon}${C.ITEMS[state.cl.wishGift].short}！`, 2.6);
+    AI.say(d, AI.pickRandom(C.QUOTES.dongConfess), 2.1);
+    AI.say(state.cl, `Wave ${state.wave} 我只想要${C.ITEMS[state.cl.wishGift].icon}${C.ITEMS[state.cl.wishGift].short}！`, 2.6);
     syncHUD();
   }
 
@@ -1006,11 +1017,13 @@
       const g = C.ITEMS[d.holdingGift];
       const isWish = wish && d.holdingGift === wish.id;
       elGiftIcon.textContent = g.icon;
-      elGiftName.textContent = isWish ? `心願！快送 CL：${g.short}` : `送給 CL：${g.short}`;
-      elGiftPill.classList.add("holding");
+      elGiftName.textContent = isWish
+        ? `✅ 正確！快送 CL：${g.short}`
+        : `⚠ 拿錯(${g.short}) · 要 ${wish ? wish.icon + wish.short : ""}`;
+      elGiftPill.classList.toggle("holding", Boolean(isWish));
     } else if (wish && !state.confessPhase) {
       elGiftIcon.textContent = wish.icon;
-      elGiftName.textContent = `CL 心願：${wish.short}`;
+      elGiftName.textContent = `必拿 CL 心願：${wish.short}`;
       elGiftPill.classList.remove("holding");
     } else {
       elGiftIcon.textContent = "💖";
@@ -1064,8 +1077,9 @@
       addCap(d, "curve");
       addFloat(it.x, it.y - 28, "🎲 一當任意點！曲球蓋 +1", "#0284c7");
     } else if (roll === 3) {
-      state.affection = Math.min(100, state.affection + 10);
-      addFloat(it.x, it.y - 28, "🎲 順起來！心動 +10%", "#ec4899");
+      d.shield = true;
+      d.stamina = C.PLAYER.staminaMax;
+      addFloat(it.x, it.y - 28, "🎲 順起來！免死金牌＋滿體力", "#0284c7");
     } else {
       for (let i = 0; i < state.xiaocens.length; i++) {
         state.xiaocens[i].state = "stun";
@@ -1099,10 +1113,9 @@
     const isHR = pr.capType === "homerun" || state.hitStreak >= 4;
     let streakLabel = "牽制安打！1B";
     if (isHR) {
-      streakLabel = "全壘打牽制！+3%心動";
+      streakLabel = "全壘打牽制！拋彩帶";
       state.homeRuns += 1;
       state.hitStreak = 0;
-      state.affection = Math.min(100, state.affection + 3);
       spawnYellowRibbons(xc.x, xc.y, 18);
       AI.say(state.dong, AI.pickRandom(C.QUOTES.dongHomeRun), 2.0);
     } else if (state.hitStreak === 2) {
@@ -1443,6 +1456,13 @@
     if (d.decoyCd > 0) d.decoyCd = Math.max(0, d.decoyCd - dt);
     if (d.capCd > 0) d.capCd = Math.max(0, d.capCd - dt);
     if (d.bubbleTimer > 0) d.bubbleTimer = Math.max(0, d.bubbleTimer - dt);
+    if (d.confessTimer > 0) d.confessTimer = Math.max(0, d.confessTimer - dt);
+
+    // 董董會一直對 CL 告白！
+    if (d.confessTimer <= 0 && d.bubbleTimer <= 0) {
+      d.confessTimer = 4.6 + Math.random() * 1.4;
+      AI.say(d, AI.pickRandom(C.QUOTES.dongConfess), 2.2);
+    }
 
     if (dashQueued) { dashQueued = false; tryDash(); }
     if (decoyQueued) { decoyQueued = false; tryDropDecoy(); }
@@ -1504,9 +1524,9 @@
           sound.playPickup(state.combo);
           spawnParticles(it.x, it.y, def.color, 7, def.id === "candy" ? "heart" : "star");
           if (def.id === "candy") {
-            state.affection = Math.min(100, state.affection + def.affection);
             d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + def.staminaRestore);
-            addFloat(it.x, it.y - 26, `歐趴糖 +${def.affection}% 心動`, "#ec4899");
+            d.chickenTimer = Math.max(d.chickenTimer, 1.8);
+            addFloat(it.x, it.y - 26, `🍬 歐趴糖！體力＋微加速`, "#ec4899");
           } else if (def.id === "chicken") {
             d.chickenTimer = Math.max(d.chickenTimer, C.PLAYER.chickenDuration);
             d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + def.staminaRestore);
@@ -1541,14 +1561,12 @@
       }
     }
 
-    // 定期補道具（優先保證場上有 CL 心願禮物）
+    // 定期補道具（保證場上一定有 CL 當前想要的指定道具！）
+    ensureWishGiftOnMap();
     state.itemRespawnTimer -= dt;
     if (state.itemRespawnTimer <= 0 && state.items.length < state.stage.targetItems) {
-      const hasWish = state.cl.wishGift && state.items.some((it) => it.type === state.cl.wishGift);
       const hasGift = state.items.some((it) => C.ITEMS[it.type].isGift);
-      if (!hasWish && Math.random() < 0.65) {
-        spawnItem(state.cl.wishGift);
-      } else if (!hasGift) {
+      if (!hasGift) {
         spawnItem(pickWishGift());
       } else {
         spawnItem();
@@ -1603,55 +1621,57 @@
 
     if (!state.confessPhase && dCL < C.CL.auraRadius && state.cl.loveCooldown <= 0) {
       const holding = d.holdingGift;
-      if (holding) {
+      const wishDef = C.ITEMS[state.cl.wishGift];
+      const isWish = Boolean(holding && state.cl.wishGift && holding === state.cl.wishGift);
+
+      if (isWish) {
+        // 必須拿到完全正確的 CL 想要道具才加分＆加心動！
         const g = C.ITEMS[holding];
-        const isWish = state.cl.wishGift && holding === state.cl.wishGift;
         d.holdingGift = null;
         state.giftsDelivered += 1;
-        if (isWish) state.wishGiftsHit += 1;
-        const affGain = isWish ? Math.round(g.affection * C.CL.wishMultiplier) : g.affection;
+        state.wishGiftsHit += 1;
+        const affGain = g.affection;
         state.affection = Math.min(100, state.affection + affGain);
-        const gained = bumpScore(isWish ? Math.round(g.score * 1.5) : g.score);
+        const gained = bumpScore(Math.round(g.score * 1.5));
         sound.playLove(true);
         state.hitstop = 0.06;
-        addShake(isWish ? 7 : 5);
-        spawnParticles(state.cl.x, state.cl.y, "#ec4899", isWish ? 22 : 16, "heart");
-        addFloat(
-          state.cl.x,
-          state.cl.y - 48,
-          isWish ? `💖 心願命中！+${affGain}% 心動 +${gained}` : `${g.icon} 心動 +${affGain}%！+${gained}`,
-          "#be185d"
-        );
-        AI.say(state.cl, isWish ? `哇！我最想收到${g.short}了💖` : AI.pickRandom(C.QUOTES.clGift), 2.6);
+        addShake(7);
+        spawnParticles(state.cl.x, state.cl.y, "#ec4899", 22, "heart");
+        addFloat(state.cl.x, state.cl.y - 48, `💖 正確命中！+${affGain}% 心動 +${gained}`, "#be185d");
+        AI.say(d, AI.pickRandom(C.QUOTES.dongConfess), 2.3);
+        AI.say(state.cl, `對！我最想要${g.icon}${g.short}了💖`, 2.6);
         state.cl.wishGift = pickWishGift(holding);
+        ensureWishGiftOnMap();
 
         for (let i = 0; i < state.xiaocens.length; i++) {
           const xc = state.xiaocens[i];
-          if (g.stunXiaocen || isWish || P.dist(state.cl.x, state.cl.y, xc.x, xc.y) < 360) {
+          if (g.stunXiaocen || P.dist(state.cl.x, state.cl.y, xc.x, xc.y) < 360) {
             xc.state = "stun";
-            xc.stateTimer = Math.max(xc.stateTimer, g.stunXiaocen || (isWish ? 1.4 : 0.9));
+            xc.stateTimer = Math.max(xc.stateTimer, g.stunXiaocen || 1.3);
             AI.say(xc, AI.pickRandom(xc.variant === "yuxiang" ? C.QUOTES.yuxiangStun : C.QUOTES.xiaocenStun), 1.6);
             spawnParticles(xc.x, xc.y, "#fde047", 9, "star");
           }
           if (g.slowXiaocen) xc.slowTimer = Math.max(xc.slowTimer, g.slowXiaocen);
         }
+
+        state.cl.loveCooldown = C.CL.loveCooldown;
+        state.cl.shyTimer = 2.6;
+        const farWps = state.stage.clWaypoints.slice().sort(
+          (a, b) => P.dist(b.x, b.y, d.x, d.y) - P.dist(a.x, a.y, d.x, d.y)
+        );
+        state.cl.escapeTarget = farWps[Math.floor(Math.random() * Math.min(2, farWps.length))];
+        handleAffectionThreshold();
       } else {
-        state.affection = Math.min(100, state.affection + C.CL.baseInteractGain);
-        const gained = bumpScore(C.CL.baseInteractScore);
-        sound.playLove(false);
-        spawnParticles(state.cl.x, state.cl.y, "#f472b6", 10, "heart");
-        addFloat(state.cl.x, state.cl.y - 46, `❤ 心動 +${C.CL.baseInteractGain}%！+${gained}`, "#db2777");
-        AI.say(state.cl, AI.pickRandom(C.QUOTES.clHug), 2.2);
+        // 空手或拿錯道具：完全不加分，保留手上的道具並明確提醒要拿哪個！
+        state.cl.loveCooldown = 1.9;
+        const wrongName = holding ? C.ITEMS[holding].short : "";
+        const hint = holding
+          ? `不是${wrongName}！我要${wishDef.icon}${wishDef.short}`
+          : `先拿${wishDef.icon}${wishDef.short}給我才加分喔！`;
+        addFloat(state.cl.x, state.cl.y - 46, `⚠ 需拿 ${wishDef.icon}${wishDef.short}！`, "#be185d");
+        AI.say(state.cl, hint, 2.2);
+        AI.say(d, AI.pickRandom(C.QUOTES.dongConfess), 1.8);
       }
-
-      state.cl.loveCooldown = C.CL.loveCooldown;
-      state.cl.shyTimer = 2.6;
-      const farWps = state.stage.clWaypoints.slice().sort(
-        (a, b) => P.dist(b.x, b.y, d.x, d.y) - P.dist(a.x, a.y, d.x, d.y)
-      );
-      state.cl.escapeTarget = farWps[Math.floor(Math.random() * Math.min(2, farWps.length))];
-
-      handleAffectionThreshold();
     }
 
     // 險閃與雙壞人碰撞檢查
@@ -1692,7 +1712,7 @@
         } else {
           xc.state = "stun";
           xc.stateTimer = 0.85;
-          const byName = xc.variant === "yuxiang" ? "被黃昱翔抓住！-1❤" : "血虧 -1❤";
+          const byName = xc.variant === "yuxiang" ? "我姓岑嘿嘿抓到了！-1❤" : "被小岑強行告白！-1❤";
           if (damageDong(xc.x, xc.y, byName)) return;
         }
         break;
