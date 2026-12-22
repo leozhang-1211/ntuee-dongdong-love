@@ -114,31 +114,96 @@ window.NTUEE_PHYSICS = (function () {
     return true;
   }
 
-  function steerAroundObstacles(entity, targetX, targetY, obstacles) {
-    const desired = normalize(targetX - entity.x, targetY - entity.y);
-    let sx = desired.x;
-    let sy = desired.y;
+  function isPointClear(x, y, radius, obstacles, worldW, worldH) {
+    if (
+      x < WALL_MARGIN + radius
+      || x > worldW - WALL_MARGIN - radius
+      || y < WALL_MARGIN + radius
+      || y > worldH - WALL_MARGIN - radius
+    ) {
+      return false;
+    }
+    for (let i = 0; i < obstacles.length; i++) {
+      const r = obstacles[i];
+      const cx = clamp(x, r.x, r.x + r.w);
+      const cy = clamp(y, r.y, r.y + r.h);
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy < radius * radius) return false;
+    }
+    return true;
+  }
 
+  function rayClearance(x, y, ang, distLen, radius, obstacles, worldW, worldH) {
+    // 沿射線取 3 個採樣點評估可通行深度，避免壞人貼牆抖動或卡死在建築角落
+    const steps = [0.35, 0.68, 1.0];
+    let clearScore = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const px = x + Math.cos(ang) * distLen * steps[i];
+      const py = y + Math.sin(ang) * distLen * steps[i];
+      if (!isPointClear(px, py, radius + 4, obstacles, worldW, worldH)) break;
+      clearScore += 1;
+    }
+    return clearScore / steps.length;
+  }
+
+  function steerAroundObstacles(entity, targetX, targetY, obstacles, worldW = WORLD_W, worldH = WORLD_H) {
+    const desired = normalize(targetX - entity.x, targetY - entity.y);
+    if (desired.len < 1e-4) {
+      return { x: 0, y: 0, distToTarget: 0 };
+    }
+
+    const baseAng = Math.atan2(desired.y, desired.x);
+    const probeDist = Math.min(115, Math.max(68, desired.len));
+    const directClear = rayClearance(entity.x, entity.y, baseAng, probeDist, entity.radius, obstacles, worldW, worldH);
+
+    // 若正前方完全暢通，直接高效前進（減少無意義繞圈）
+    if (directClear >= 0.99 && !entity.unstuckTimer) {
+      return { x: desired.x, y: desired.y, distToTarget: desired.len };
+    }
+
+    // 固定 slideSign 記憶，避免在矩形建築正中央左右搖擺卡牆
+    const prefSign = entity.slideSign === -1 ? -1 : 1;
+    const offsets = [0, 0.5, -0.5, 0.95, -0.95, 1.45, -1.45, 2.05, -2.05, 2.75, -2.75];
+    let bestAng = baseAng;
+    let bestScore = -999;
+
+    for (let i = 0; i < offsets.length; i++) {
+      const off = offsets[i];
+      const ang = baseAng + off;
+      const clear = rayClearance(entity.x, entity.y, ang, 108, entity.radius, obstacles, worldW, worldH);
+      const progress = Math.cos(off);
+      const sameSideBonus = off === 0 ? 0.08 : (Math.sign(off) === prefSign ? 0.24 : -0.05);
+      const unstuckBonus = entity.unstuckTimer > 0 && Math.abs(off) >= 0.9 && Math.abs(off) <= 2.1 ? 0.35 : 0;
+      const score = clear * 2.2 + progress * 0.95 + sameSideBonus + unstuckBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        bestAng = ang;
+      }
+    }
+
+    const chosenOff = angleDiff(bestAng, baseAng);
+    if (Math.abs(chosenOff) > 0.25 && (!entity.slideLock || entity.slideLock <= 0)) {
+      entity.slideSign = chosenOff >= 0 ? 1 : -1;
+      entity.slideLock = 0.7;
+    }
+
+    let sx = Math.cos(bestAng);
+    let sy = Math.sin(bestAng);
+
+    // 額外微距防貼牆斥力
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
-      const pad = entity.radius + 36;
+      const pad = entity.radius + 20;
       const cx = clamp(entity.x, ob.x, ob.x + ob.w);
       const cy = clamp(entity.y, ob.y, ob.y + ob.h);
       const vx = entity.x - cx;
       const vy = entity.y - cy;
       const d = Math.hypot(vx, vy);
       if (d < pad && d > 1e-4) {
-        const strength = (pad - d) / pad;
-        const nx = vx / d;
-        const ny = vy / d;
-        sx += nx * strength * 1.45;
-        sy += ny * strength * 1.45;
-        const tx = -ny;
-        const ty = nx;
-        const dot = tx * desired.x + ty * desired.y;
-        const sign = dot >= 0 ? 1 : -1;
-        sx += tx * sign * strength * 0.9;
-        sy += ty * sign * strength * 0.9;
+        const push = (pad - d) / pad;
+        sx += (vx / d) * push * 0.95;
+        sy += (vy / d) * push * 0.95;
       }
     }
 

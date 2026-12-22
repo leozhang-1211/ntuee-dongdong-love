@@ -1,4 +1,4 @@
-// 《董董追愛大作戰》v3：難度選擇、手機流暢優化、瓶蓋棒球（三球種＋跑壘＋Jerry櫃子＋揮棒反擊）與雙模式
+// 《董董追愛大作戰》v4：聚焦 CL 心願禮物與當面告白、雙壞人（小岑＋黃昱翔）防卡牆包夾、高難度平衡與瓶蓋棒球輔助
 (function () {
   const C = window.NTUEE_CONSTANTS;
   const STAGES = window.NTUEE_STAGES;
@@ -9,6 +9,7 @@
 
   const STORAGE_KEY = "ntuee_love_chase_board_v1";
   const DIFF_KEY = "ntuee_love_chase_diff_v1";
+  const GIFT_KEYS = ["boba", "rose", "hotpot", "ticket"];
 
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
@@ -67,7 +68,7 @@
 
   let vw = window.innerWidth;
   let vh = window.innerHeight;
-  let selectedMode = "story"; // "story" | "endless"
+  let selectedMode = "story";
   let selectedDiff = loadSavedDiff();
   let selectedStartStage = 0;
   let prevOverlayBeforeBoard = scrTitle;
@@ -88,6 +89,7 @@
     speedScale: 1.0,
     sightBonus: 0,
     lungeCdScale: 1.0,
+    confessPhase: false,
     waveBannerText: "",
     waveBannerTimer: 0,
     time: 0,
@@ -97,6 +99,7 @@
     comboTimer: 0,
     affection: 0,
     giftsDelivered: 0,
+    wishGiftsHit: 0,
     nearMisses: 0,
     hitsTaken: 0,
     strikeouts: 0,
@@ -155,7 +158,6 @@
   function resize() {
     vw = window.innerWidth;
     vh = window.innerHeight;
-    // 手機上限 1.5 DPR，維持畫面俐落同時大幅減輕 GPU 負載
     const maxDpr = isMobile ? 1.5 : 2;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     canvas.width = Math.round(vw * dpr);
@@ -170,7 +172,6 @@
     if (d.capQueue.length < C.PLAYER.maxCaps) {
       d.capQueue.push(capType);
     } else if (capType !== "straight") {
-      // 滿袋時自動替換一顆普通直球，絕不浪費曲球／全壘打金蓋！
       const plainIdx = d.capQueue.indexOf("straight");
       if (plainIdx >= 0) {
         d.capQueue.splice(plainIdx, 1);
@@ -190,9 +191,15 @@
     return d.capQueue[d.capQueue.length - 1];
   }
 
-  function makeXiaocen(x, y, isPhantom = false) {
+  function pickWishGift(exclude = null) {
+    const pool = GIFT_KEYS.filter((k) => k !== exclude);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function makeVillain(x, y, variant = "xiaocen", isPhantom = false) {
     return {
       uid: enemyIdCounter++,
+      variant, // "xiaocen" | "yuxiang"
       x,
       y,
       vx: 0,
@@ -206,12 +213,16 @@
       lastSeen: null,
       chaseMemory: 0,
       lungeAngle: 0,
-      lungeCooldown: 2.0,
-      pitchCooldown: 2.4 + Math.random() * 1.4,
+      lungeCooldown: 1.8 + Math.random() * 1.2,
+      pitchCooldown: 2.0 + Math.random() * 1.4,
       slowTimer: 0,
+      stunImmuneTimer: 0,
       nearMissCooldown: 0,
       decoyTarget: null,
       isPhantom,
+      slideSign: Math.random() < 0.5 ? 1 : -1,
+      slideLock: 0,
+      unstuckTimer: 0,
       bubble: "",
       bubbleTimer: 0,
     };
@@ -262,11 +273,25 @@
       shyTimer: 0,
       escapeTarget: { x: stage.spawns.cl.x, y: stage.spawns.cl.y },
       loveCooldown: 0,
+      wishGift: pickWishGift(),
+      confessSpotlight: false,
+      slideSign: 1,
+      slideLock: 0,
+      unstuckTimer: 0,
       bubble: "",
       bubbleTimer: 0,
     };
-    const xc = makeXiaocen(stage.spawns.xiaocen.x, stage.spawns.xiaocen.y, false);
+
+    const xc = makeVillain(stage.spawns.xiaocen.x, stage.spawns.xiaocen.y, "xiaocen", false);
     xc.wpIndex = 0;
+    const villains = [xc];
+
+    // 黃昱翔正式作為壞人夥伴加入每張地圖，聯手包夾董董！
+    if (stage.spawns.partner) {
+      const partner = makeVillain(stage.spawns.partner.x, stage.spawns.partner.y, "yuxiang", false);
+      partner.wpIndex = Math.floor(stage.xiaocenWaypoints.length / 2);
+      villains.push(partner);
+    }
 
     const npcs = (stage.cameos || []).map((cm, idx) => ({
       id: cm.id,
@@ -280,11 +305,14 @@
       wpIndex: idx % Math.max(1, stage.clWaypoints.length),
       pauseTimer: 0.8 + idx * 0.4,
       actionCd: 0,
+      slideSign: idx % 2 === 0 ? 1 : -1,
+      slideLock: 0,
+      unstuckTimer: 0,
       bubble: "",
       bubbleTimer: 0,
     }));
 
-    return { d, cl, xc, npcs };
+    return { d, cl, villains, npcs };
   }
 
   function pickItemType() {
@@ -337,7 +365,7 @@
     }
   }
 
-  function spawnYellowRibbons(x, y, count = 20) {
+  function spawnYellowRibbons(x, y, count = 18) {
     spawnParticles(x, y, "#facc15", Math.round(count * 0.65), "ribbon");
     spawnParticles(x, y, "#fef08a", Math.round(count * 0.35), "ribbon");
   }
@@ -362,19 +390,19 @@
     const diff = getDiff();
     state.wave = wave;
     state.maxHp = diff.hp;
-    const waveSpeed = state.gameMode === "endless" ? Math.min(1.5, 1 + (wave - 1) * 0.08) : 1.0;
-    const waveSight = state.gameMode === "endless" ? Math.min(115, (wave - 1) * 16) : 0;
-    const waveLunge = state.gameMode === "endless" ? Math.max(0.58, 1 - (wave - 1) * 0.08) : 1.0;
-    state.speedScale = Math.min(1.72, diff.speedMult * waveSpeed);
-    state.sightBonus = Math.max(-45, diff.sightDelta + waveSight);
-    state.lungeCdScale = Math.max(0.45, diff.lungeCdMult * waveLunge);
+    const waveSpeed = state.gameMode === "endless" ? Math.min(1.85, 1 + (wave - 1) * 0.1) : 1.0;
+    const waveSight = state.gameMode === "endless" ? Math.min(140, (wave - 1) * 18) : 0;
+    const waveLunge = state.gameMode === "endless" ? Math.max(0.5, 1 - (wave - 1) * 0.09) : 1.0;
+    state.speedScale = Math.min(1.9, diff.speedMult * waveSpeed);
+    state.sightBonus = Math.max(-20, diff.sightDelta + waveSight);
+    state.lungeCdScale = Math.max(0.42, diff.lungeCdMult * waveLunge);
   }
 
   function isEnemyPitchActive() {
     const diff = getDiff();
     if (!diff.allowEnemyPitch) return false;
     if (state.gameMode === "endless") return state.wave >= diff.endlessPitchWave;
-    return diff.id === "hard" ? state.stageIndex >= 1 : state.stageIndex >= 2;
+    return diff.id === "hard" ? true : state.stageIndex >= 1;
   }
 
   function seedStageItems() {
@@ -382,17 +410,16 @@
     spawnItem("rose");
     spawnItem("hotpot");
     spawnItem("ticket");
+    spawnItem("candy");
     spawnItem("chicken");
-    spawnItem("bottlecap");
-    spawnItem("cap_curve");
     if (state.gameMode === "endless") {
-      spawnItem("cap_gold");
+      spawnItem("bottlecap");
       spawnItem("dice");
       spawnItem("decoy");
       spawnItem("mahjong_card");
     } else {
-      spawnItem("candy");
       spawnItem("coffee");
+      spawnItem("decoy");
     }
     while (state.items.length < state.stage.targetItems) {
       spawnItem();
@@ -401,7 +428,6 @@
 
   function computeTargetScale() {
     if (vw < vh) {
-      // 手機直向：拉遠一點，確保看得見四周與來襲小岑！
       return Math.max(0.56, Math.min(0.84, vw / 690));
     }
     return Math.max(0.70, Math.min(1.08, Math.min(vw / 1080, vh / 680)));
@@ -418,22 +444,21 @@
 
     const prevHp = state.dong ? state.dong.hp : getDiff().hp;
     const prevQueue = state.dong ? state.dong.capQueue.slice() : [];
-    const { d, cl, xc, npcs } = createActors(state.stage);
+    const { d, cl, villains, npcs } = createActors(state.stage);
 
     if (!resetRunStats) {
       d.hp = Math.min(getDiff().hp, prevHp + 1);
       d.capQueue = prevQueue.slice(0, C.PLAYER.maxCaps);
-      if (d.capQueue.length < 2) addCap(d, "curve");
+      if (d.capQueue.length < 1) addCap(d, "straight");
       d.caps = d.capQueue.length;
-    } else if (isEndless) {
-      addCap(d, "curve");
     }
 
     state.dong = d;
     state.cl = cl;
-    state.xiaocens = [xc];
+    state.xiaocens = villains;
     state.npcs = npcs;
     state.affection = 0;
+    state.confessPhase = false;
     state.items = [];
     state.decoys = [];
     state.projectiles = [];
@@ -452,6 +477,7 @@
       state.combo = 0;
       state.runTime = 0;
       state.giftsDelivered = 0;
+      state.wishGiftsHit = 0;
       state.nearMisses = 0;
       state.hitsTaken = 0;
       state.strikeouts = 0;
@@ -499,9 +525,11 @@
     elMobileBar.classList.toggle("hidden", !isMobile);
     sound.startBgm(state.stage.theme);
     AI.say(state.dong, AI.pickRandom(C.QUOTES.dongStart), 2.5);
+    const wish = C.ITEMS[state.cl.wishGift];
+    if (wish) AI.say(state.cl, `好想收到${wish.icon}${wish.short}喔～`, 3.0);
     if (mode === "endless") {
-      state.waveBannerText = `♾️ Wave 1 開戰！（${getDiff().label}）`;
-      state.waveBannerTimer = 2.4;
+      state.waveBannerText = `♾️ Wave 1 開戰！雙壞人包夾（${getDiff().label}）`;
+      state.waveBannerTimer = 2.5;
     }
   }
 
@@ -517,6 +545,8 @@
     elMobileBar.classList.toggle("hidden", !isMobile);
     sound.startBgm(state.stage.theme);
     AI.say(state.dong, AI.pickRandom(C.QUOTES.dongStart), 2.2);
+    const wish = C.ITEMS[state.cl.wishGift];
+    if (wish) AI.say(state.cl, `這關想收到${wish.icon}${wish.short}～`, 2.8);
   }
 
   function restartCurrentStage() {
@@ -610,12 +640,10 @@
     return target;
   }
 
-  // 揮棒反擊附近的 maj? 球，或投出瓶蓋棒球（直球 / 曲球 / 黃彩全壘打金蓋）
   function tryPitchOrSwing(manualAngle = null) {
     const d = state.dong;
     if (!d || state.mode !== "playing") return;
 
-    // 1. 若有敵人 maj? 球飛到揮棒範圍內（或空蓋時按 F/⚾），優先觸發揮棒反殺！
     let deflected = false;
     for (let i = 0; i < state.enemyProjectiles.length; i++) {
       const ep = state.enemyProjectiles[i];
@@ -635,19 +663,18 @@
         addShake(7);
         state.hitstop = 0.05;
         sound.playBatCrack(true);
-        spawnYellowRibbons(ep.x, ep.y, 14);
+        spawnYellowRibbons(ep.x, ep.y, 12);
         addFloat(ep.x, ep.y - 34, `💥 反殺揮擊！+${pts}`, "#d97706");
         AI.say(d, AI.pickRandom(C.QUOTES.dongHomeRun), 1.8);
       }
     }
     if (deflected) return;
 
-    // 2. 無瓶蓋時，揮空一下提示去 Jerry 櫃子補貨
     if (d.capQueue.length <= 0) {
       if (d.swingCd <= 0) {
         d.swingTimer = 0.18;
         d.swingCd = C.PLAYER.swingCooldown;
-        addFloat(d.x, d.y - 38, "去 Jerry 櫃子補瓶蓋⚾！", "#1d4ed8");
+        addFloat(d.x, d.y - 38, "去 Jerry 櫃子補瓶蓋⚾", "#1d4ed8");
         sound.playClick();
       }
       return;
@@ -674,7 +701,7 @@
       vy: Math.sin(ang) * cap.speed,
       speed: cap.speed,
       radius: capType === "homerun" ? 13 : 11,
-      life: capType === "homerun" ? 1.7 : 1.45,
+      life: capType === "homerun" ? 1.65 : 1.4,
       capType,
       homing: cap.homing,
       pierce: cap.pierce,
@@ -685,22 +712,23 @@
     });
     sound.playCapThrow(capType === "curve");
     AI.say(d, AI.pickRandom(C.QUOTES.dongThrowCap), 1.6);
-    addFloat(d.x, d.y - 38, `${cap.icon} 投出${cap.short}！`, cap.rim);
+    addFloat(d.x, d.y - 38, `${cap.icon} 投出${cap.short}牽制！`, cap.rim);
     syncHUD();
   }
 
   function spawnEnemyPitch(xc, ang) {
+    const spd = state.difficulty === "hard" ? 415 : state.difficulty === "normal" ? 355 : 295;
     state.enemyProjectiles.push({
       x: xc.x + Math.cos(ang) * 22,
       y: xc.y + Math.sin(ang) * 22,
-      vx: Math.cos(ang) * (state.difficulty === "hard" ? 375 : 315),
-      vy: Math.sin(ang) * (state.difficulty === "hard" ? 375 : 315),
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
       radius: 12,
       life: 2.3,
       reflected: false,
     });
     sound.playEnemyPitch();
-    spawnParticles(xc.x, xc.y, "#c084fc", 6, "dot");
+    spawnParticles(xc.x, xc.y, xc.variant === "yuxiang" ? "#f87171" : "#c084fc", 6, "dot");
   }
 
   function getMoveInput() {
@@ -733,7 +761,7 @@
         bestWp = wps[i];
       }
     }
-    const clone = makeXiaocen(bestWp.x, bestWp.y, true);
+    const clone = makeVillain(bestWp.x, bestWp.y, "xiaocen", true);
     AI.say(clone, "紫微聖人降臨！", 2.6);
     state.xiaocens.push(clone);
     spawnParticles(clone.x, clone.y, "#c084fc", 16, "star");
@@ -746,38 +774,36 @@
     applyDifficultyAndWave(state.wave + 1);
     state.affection = 0;
     d.hp = Math.min(state.maxHp, d.hp + 1);
-    addCap(d, state.wave % 2 === 0 ? "homerun" : "curve");
+    state.cl.wishGift = pickWishGift(state.cl.wishGift);
     const waveBonus = Math.round(500 * state.wave * getDiff().scoreMult);
     state.score += waveBonus;
 
     for (let i = 0; i < state.xiaocens.length; i++) {
       const xc = state.xiaocens[i];
       xc.state = "stun";
-      xc.stateTimer = 1.6;
+      xc.stateTimer = 1.25;
       spawnParticles(xc.x, xc.y, "#fde047", 10, "star");
     }
 
     let extraBanner = "";
-    if (state.wave === 3 && state.xiaocens.length < 2) {
+    if (state.wave === 2 && state.xiaocens.length < 3) {
       spawnPhantomXiaoCen();
-      extraBanner = " · 紫微聖人分身參戰！";
-    } else if (state.wave === 5 && state.xiaocens.length < 3) {
+      extraBanner = " · 紫微聖人登場！";
+    } else if (state.wave === 4 && state.xiaocens.length < 4) {
       spawnPhantomXiaoCen();
-      extraBanner = " · 第二尊紫微聖人現身！";
+      extraBanner = " · 第二尊紫微聖人！";
     }
 
-    if (!state.items.some((it) => C.ITEMS[it.type].isGift)) spawnItem("hotpot");
-    spawnItem("bottlecap");
-    spawnItem("cap_curve");
+    if (!state.items.some((it) => C.ITEMS[it.type].isGift)) spawnItem(state.cl.wishGift);
     while (state.items.length < state.stage.targetItems) spawnItem();
 
-    state.waveBannerText = `🔥 Wave ${state.wave}！+${waveBonus} · 回 1❤${extraBanner}`;
+    state.waveBannerText = `💖 Wave ${state.wave}！+${waveBonus} · 回 1❤${extraBanner}`;
     state.waveBannerTimer = 2.6;
-    spawnYellowRibbons(d.x, d.y, 18);
+    spawnParticles(state.cl.x, state.cl.y, "#ec4899", 18, "heart");
     addShake(7);
     sound.playStageClear();
     AI.say(d, "即將入帳🥳", 2.0);
-    AI.say(state.cl, `Wave ${state.wave} 開始～繼續衝喔！`, 2.2);
+    AI.say(state.cl, `Wave ${state.wave} 想喝/吃${C.ITEMS[state.cl.wishGift].icon}${C.ITEMS[state.cl.wishGift].short}！`, 2.6);
     syncHUD();
   }
 
@@ -787,24 +813,37 @@
       advanceWave();
       return false;
     }
-    syncHUD();
-    completeStage();
-    return true;
+    if (!state.confessPhase) {
+      // 破關模式核心高潮：集滿 100% 後必須親自衝到 CL 身邊「當面告白」！
+      state.confessPhase = true;
+      for (let i = 0; i < state.xiaocens.length; i++) {
+        state.xiaocens[i].state = "stun";
+        state.xiaocens[i].stateTimer = Math.max(state.xiaocens[i].stateTimer, 1.0);
+      }
+      sound.playLove(true);
+      spawnParticles(state.cl.x, state.cl.y, "#ec4899", 20, "heart");
+      AI.say(state.cl, AI.pickRandom(C.QUOTES.clConfessReady), 3.2);
+      AI.say(state.dong, "真，這次包有的！衝去告白！", 2.5);
+      addFloat(state.cl.x, state.cl.y - 52, "💖 心動滿了！快來當面告白！", "#be185d");
+      syncHUD();
+    }
+    return false;
   }
 
   function completeStage() {
+    state.confessPhase = false;
     sound.pauseBgm();
     if (state.stageIndex < STAGES.length - 1) {
       sound.playStageClear();
       state.mode = "intermission";
       elTouch.classList.add("hidden");
       elMobileBar.classList.add("hidden");
-      document.getElementById("inter-badge").textContent = `Stage ${state.stageIndex + 1} Clear! · ${getDiff().label}`;
-      document.getElementById("inter-title").textContent = `${state.stage.shortName} 心動達成！`;
+      document.getElementById("inter-badge").textContent = `💖 Stage ${state.stageIndex + 1} 告白過關 · ${getDiff().label}`;
+      document.getElementById("inter-title").textContent = `${state.stage.shortName} 當面告白成功！`;
       document.getElementById("inter-quote").textContent = state.stage.clearQuote;
       document.getElementById("inter-stats").innerHTML = `
         <div class="stat-box"><small>目前分數</small><strong>${state.score.toLocaleString()}</strong></div>
-        <div class="stat-box"><small>三振 K / 全壘打</small><strong>K${state.strikeouts} / ${state.homeRuns}</strong></div>
+        <div class="stat-box"><small>送禮 / 心願命中</small><strong>${state.giftsDelivered} / ${state.wishGiftsHit}</strong></div>
       `;
       showOnlyOverlay(scrInter);
     } else {
@@ -814,13 +853,13 @@
 
   function computeRank(won) {
     if (state.gameMode === "endless") {
-      if (state.wave >= 7 || state.score >= 12000) return { rank: "S+", title: "系 K 麻將＋瓶蓋棒球傳說！" };
-      if (state.wave >= 5 || state.score >= 7500) return { rank: "S", title: "紫微聖人剋星・太舒服啦" };
+      if (state.wave >= 6 || state.score >= 12000) return { rank: "S+", title: "系 K 追愛雙壞人剋星！" };
+      if (state.wave >= 4 || state.score >= 7000) return { rank: "S", title: "太舒服啦・無敵情聖" };
       if (state.wave >= 3 || state.score >= 4000) return { rank: "A", title: "博理看球全場 MVP" };
-      if (state.wave >= 2) return { rank: "B", title: "順利熱身・下次再拼" };
-      return { rank: "C", title: "血虧！被 maj? 留住了" };
+      if (state.wave >= 2) return { rank: "B", title: "順利熱身・再拼一波" };
+      return { rank: "C", title: "血虧！被小岑＆黃昱翔堵死" };
     }
-    if (!won) return { rank: "C", title: "血虧！差一點就告白成功" };
+    if (!won) return { rank: "C", title: "血虧！差一步就能當面告白" };
     if (state.hitsTaken === 0 && state.score >= 4500) return { rank: "S+", title: "台大電機傳說・純愛戰神" };
     if (state.hitsTaken <= 1 && state.score >= 3000) return { rank: "S", title: "醉月湖畔真愛贏家" };
     if (state.score >= 2000) return { rank: "A", title: "博理館人氣情聖" };
@@ -837,7 +876,7 @@
     elHud.classList.add("hidden");
 
     const { rank, title } = computeRank(won);
-    if (won || (isEndless && state.wave >= 4)) sound.playVictory();
+    if (won || (isEndless && state.wave >= 3)) sound.playVictory();
     else sound.playDefeat();
 
     const badge = document.getElementById("end-badge");
@@ -846,7 +885,7 @@
       badge.textContent = `♾️ 無限結算 · ${diff.icon}${diff.label} · Wave ${state.wave}`;
     } else {
       badge.className = won ? "badge-pill gold" : "badge-pill danger";
-      badge.textContent = won ? `🎉 告白成功！（${diff.label}）` : `💔 被小岑攔截了…（${diff.label}）`;
+      badge.textContent = won ? `💖 當面告白成功！（${diff.label}）` : `💔 被雙壞人攔截了…（${diff.label}）`;
     }
 
     document.getElementById("end-title").textContent = title;
@@ -855,17 +894,17 @@
     rankEl.className = won || isEndless ? "rank-stamp" : "rank-stamp fail";
 
     document.getElementById("end-subtitle").textContent = isEndless
-      ? `董董：「血虧，我可能起不來🥲」小岑冷笑：「Yeh，還不來系 K 陪我嗎？」撐到 Wave ${state.wave}，三振 ${state.strikeouts} 次！`
+      ? `董董：「血虧，我可能起不來🥲」黃昱翔擊掌小岑：「Yeh，這局守住了！」你撐到 Wave ${state.wave}、送出 ${state.giftsDelivered} 份禮物（${state.wishGiftsHit} 份心願命中）！`
       : won
-        ? "夕陽映著醉月湖波光，全場拋出黃色彩帶！CL 笑著接過禮物：「真！謝謝董董，我們在一起吧！」"
-        : "小岑擋在路中間：「maj? 想跟 CL 告白？先陪我壓面積再說！」董董：「Nahhh 我下跪…」";
+        ? "夕陽映著醉月湖波光，董董突破重圍衝到 CL 面前親口告白。CL 微笑點頭：「真！謝謝董董，我們在一起吧！」小岑跟黃昱翔在後面默默愣住：「甚麼…」"
+        : "小岑與黃昱翔聯手擋在路中間：「maj? 想跟 CL 告白？先過我們這關！」董董：「Nahhh 我下跪…」";
 
     const sec = state.runTime.toFixed(1);
     document.getElementById("end-stats").innerHTML = `
       <div class="stat-box"><small>總分數 (${diff.scoreMult}×)</small><strong>${state.score.toLocaleString()}</strong></div>
-      <div class="stat-box"><small>${isEndless ? "最高波 / 存活" : "通關耗時"}</small><strong>${isEndless ? `W${state.wave} · ` : ""}${sec}s</strong></div>
-      <div class="stat-box"><small>三振 K / 全壘打</small><strong>K${state.strikeouts} / ${state.homeRuns}</strong></div>
-      <div class="stat-box"><small>送禮 / 險閃</small><strong>${state.giftsDelivered} / ${state.nearMisses}</strong></div>
+      <div class="stat-box"><small>${isEndless ? "最高波 / 存活" : "告白耗時"}</small><strong>${isEndless ? `W${state.wave} · ` : ""}${sec}s</strong></div>
+      <div class="stat-box"><small>送禮 / 心願</small><strong>${state.giftsDelivered} / ${state.wishGiftsHit}</strong></div>
+      <div class="stat-box"><small>三振 K / 險閃</small><strong>K${state.strikeouts} / ${state.nearMisses}</strong></div>
     `;
 
     lastRunRecord = {
@@ -947,7 +986,12 @@
     if (isEndless) {
       elWavePill.textContent = `${Math.floor(state.runTime)}s · 敵×${state.xiaocens.length}`;
     }
-    elAffLabel.textContent = isEndless ? `❤ Wave ${state.wave} 心動進度` : "❤ CL 心動值";
+
+    if (state.confessPhase) {
+      elAffLabel.textContent = "💖 快衝去跟 CL 當面告白！";
+    } else {
+      elAffLabel.textContent = isEndless ? `❤ Wave ${state.wave} 心動進度` : "❤ CL 心動值";
+    }
 
     elScore.textContent = state.score.toLocaleString();
     if (state.combo >= 2 && state.comboTimer > 0) {
@@ -958,18 +1002,24 @@
     }
 
     const pct = Math.min(100, Math.round(state.affection));
-    elAffPct.textContent = `${pct}%`;
+    elAffPct.textContent = state.confessPhase ? "告白！" : `${pct}%`;
     elAffFill.style.width = `${pct}%`;
 
+    const wish = state.cl && state.cl.wishGift ? C.ITEMS[state.cl.wishGift] : null;
     if (d.holdingGift) {
       const g = C.ITEMS[d.holdingGift];
+      const isWish = wish && d.holdingGift === wish.id;
       elGiftIcon.textContent = g.icon;
-      elGiftName.textContent = `送給 CL：${g.short}`;
+      elGiftName.textContent = isWish ? `心願！快送 CL：${g.short}` : `送給 CL：${g.short}`;
       elGiftPill.classList.add("holding");
-    } else {
-      elGiftIcon.textContent = "🎁";
-      elGiftName.textContent = "空手";
+    } else if (wish && !state.confessPhase) {
+      elGiftIcon.textContent = wish.icon;
+      elGiftName.textContent = `CL 心願：${wish.short}`;
       elGiftPill.classList.remove("holding");
+    } else {
+      elGiftIcon.textContent = "💖";
+      elGiftName.textContent = state.confessPhase ? "當面告白！" : "空手";
+      elGiftPill.classList.toggle("holding", state.confessPhase);
     }
 
     const nextBase = state.stage.bases && state.stage.bases[state.nextBaseIndex];
@@ -1017,23 +1067,33 @@
       d.decoys = Math.min(C.PLAYER.maxDecoys, d.decoys + 1);
       addFloat(it.x, it.y - 28, "🎲 一當任意點！誘餌 +1", "#0f766e");
     } else if (roll === 2) {
-      addCap(d, "homerun");
-      addFloat(it.x, it.y - 28, "🎲 擲出金蓋全壘打球！", "#d97706");
+      addCap(d, "curve");
+      addFloat(it.x, it.y - 28, "🎲 一當任意點！曲球蓋 +1", "#0284c7");
     } else if (roll === 3) {
-      state.affection = Math.min(100, state.affection + 12);
-      addFloat(it.x, it.y - 28, "🎲 順起來！心動 +12%", "#ec4899");
+      state.affection = Math.min(100, state.affection + 10);
+      addFloat(it.x, it.y - 28, "🎲 順起來！心動 +10%", "#ec4899");
     } else {
       for (let i = 0; i < state.xiaocens.length; i++) {
         state.xiaocens[i].state = "stun";
-        state.xiaocens[i].stateTimer = 2.0;
-        spawnParticles(state.xiaocens[i].x, state.xiaocens[i].y, "#fde047", 10, "star");
+        state.xiaocens[i].stateTimer = 1.6;
+        spawnParticles(state.xiaocens[i].x, state.xiaocens[i].y, "#fde047", 9, "star");
       }
-      addFloat(it.x, it.y - 28, "🎲 槓上開花！全體暈眩", "#b91c1c");
+      addFloat(it.x, it.y - 28, "🎲 槓上開花！雙壞人暈眩", "#b91c1c");
       sound.playStun();
     }
   }
 
   function registerCapHit(xc, pr) {
+    // 防無限連暈：剛醒來的壞人會有短暫抗暈期
+    if (xc.stunImmuneTimer > 0) {
+      xc.slowTimer = Math.max(xc.slowTimer, 1.4);
+      const pts = bumpScore(90);
+      sound.playBatCrack(false);
+      addFloat(xc.x, xc.y - 44, `🛡 抗暈緩速！+${pts}`, "#64748b");
+      spawnParticles(xc.x, xc.y, "#cbd5e1", 7, "star");
+      return;
+    }
+
     xc.state = "stun";
     xc.stateTimer = Math.max(xc.stateTimer, pr.stun);
     if (pr.slow > 0) xc.slowTimer = Math.max(xc.slowTimer, pr.slow);
@@ -1043,36 +1103,34 @@
     state.hitStreakTimer = 8.0;
 
     const isHR = pr.capType === "homerun" || state.hitStreak >= 4;
-    let streakLabel = "安打！1B";
+    let streakLabel = "牽制安打！1B";
     if (isHR) {
-      streakLabel = "全壘打！拋黃色彩帶！";
+      streakLabel = "全壘打牽制！+3%心動";
       state.homeRuns += 1;
       state.hitStreak = 0;
-      state.affection = Math.min(100, state.affection + 10);
-      spawnYellowRibbons(xc.x, xc.y, 24);
-      AI.say(state.dong, AI.pickRandom(C.QUOTES.dongHomeRun), 2.1);
+      state.affection = Math.min(100, state.affection + 3);
+      spawnYellowRibbons(xc.x, xc.y, 18);
+      AI.say(state.dong, AI.pickRandom(C.QUOTES.dongHomeRun), 2.0);
     } else if (state.hitStreak === 2) {
       streakLabel = "二壘安打！2B";
     } else if (state.hitStreak === 3) {
       streakLabel = "三壘安打！3B";
     }
 
-    const pts = bumpScore(pr.score + (isHR ? 220 : 0));
-    addShake(isHR ? 10 : 7);
-    state.hitstop = isHR ? 0.06 : 0.04;
+    const pts = bumpScore(pr.score + (isHR ? 180 : 0));
+    addShake(isHR ? 9 : 6);
+    state.hitstop = isHR ? 0.05 : 0.035;
     sound.playBatCrack(isHR);
-    AI.say(xc, AI.pickRandom(C.QUOTES.xiaocenStun), 1.9);
+    AI.say(xc, AI.pickRandom(xc.variant === "yuxiang" ? C.QUOTES.yuxiangStun : C.QUOTES.xiaocenStun), 1.6);
     addFloat(xc.x, xc.y - 46, `⚾ ${streakLabel} +${pts}`, isHR ? "#d97706" : "#1d4ed8");
-    spawnParticles(xc.x, xc.y, "#fde047", 14, "star");
+    spawnParticles(xc.x, xc.y, "#fde047", 12, "star");
   }
 
   function updateProjectiles(dt) {
-    // 1. 董董的瓶蓋球
     for (let i = state.projectiles.length - 1; i >= 0; i--) {
       const pr = state.projectiles[i];
       pr.life -= dt;
 
-      // 曲球與金蓋微幅追蹤
       if (pr.homing > 0) {
         const tgt = findNearestEnemy(pr.x, pr.y, 440, false);
         if (tgt && !pr.hitIds.has(tgt.uid)) {
@@ -1100,7 +1158,6 @@
         continue;
       }
 
-      // 撞到建築物或樹就碎掉（但可以飛越醉月湖！）
       let hitWall = false;
       for (let k = 0; k < state.stage.obstacles.length; k++) {
         const ob = state.stage.obstacles[k];
@@ -1118,7 +1175,6 @@
         continue;
       }
 
-      // 瓶蓋擊爆敵方 maj? 麻將球！
       let clashed = false;
       for (let k = state.enemyProjectiles.length - 1; k >= 0; k--) {
         const ep = state.enemyProjectiles[k];
@@ -1140,7 +1196,6 @@
         continue;
       }
 
-      // 命中任何一隻小岑／紫微聖人
       let consumed = false;
       for (let k = 0; k < state.xiaocens.length; k++) {
         const xc = state.xiaocens[k];
@@ -1148,7 +1203,7 @@
         if (P.dist(pr.x, pr.y, xc.x, xc.y) < pr.radius + xc.radius + 4) {
           pr.hitIds.add(xc.uid);
           registerCapHit(xc, pr);
-          if (handleAffectionThreshold()) return true;
+          handleAffectionThreshold();
           if (!pr.pierce) {
             consumed = true;
             break;
@@ -1160,7 +1215,6 @@
       }
     }
 
-    // 2. 小岑的 maj? 麻將球（或被董董揮棒反殺的球）
     const d = state.dong;
     for (let i = state.enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = state.enemyProjectiles[i];
@@ -1202,20 +1256,18 @@
           const xc = state.xiaocens[k];
           if (P.dist(ep.x, ep.y, xc.x, xc.y) < ep.radius + xc.radius + 5) {
             xc.state = "stun";
-            xc.stateTimer = 2.6;
+            xc.stateTimer = 2.0;
             state.strikeouts += 1;
-            const pts = bumpScore(360);
+            const pts = bumpScore(340);
             sound.playBatCrack(true);
-            spawnYellowRibbons(xc.x, xc.y, 18);
+            spawnYellowRibbons(xc.x, xc.y, 14);
             addFloat(xc.x, xc.y - 46, `💥 反殺三振！+${pts}`, "#d97706");
-            AI.say(xc, "甚麼…被反打？", 1.8);
+            AI.say(xc, "甚麼…被反打？", 1.6);
             hitEnemy = true;
             break;
           }
         }
-        if (hitEnemy) {
-          state.enemyProjectiles.splice(i, 1);
-        }
+        if (hitEnemy) state.enemyProjectiles.splice(i, 1);
       } else if (P.dist(ep.x, ep.y, d.x, d.y) < ep.radius + d.radius - 4) {
         state.enemyProjectiles.splice(i, 1);
         if (d.dashTimer > 0) {
@@ -1223,7 +1275,7 @@
           sound.playNearMiss();
           addFloat(d.x, d.y - 42, `⚡ 衝刺閃球！+${pts}`, "#0284c7");
         } else if (d.invulnTimer <= 0) {
-          if (damageDong(ep.x, ep.y, "被 maj? 砸中！")) return true;
+          if (damageDong(ep.x, ep.y, "被干擾球砸中！")) return true;
         }
       }
     }
@@ -1234,7 +1286,7 @@
     const d = state.dong;
     if (d.shield) {
       d.shield = false;
-      d.invulnTimer = 1.25;
+      d.invulnTimer = 1.1;
       addShake(7);
       sound.playShieldBreak();
       addFloat(d.x, d.y - 42, "🛡 免死金牌擋下！", "#0284c7");
@@ -1267,7 +1319,6 @@
     const d = state.dong;
     if (state.lockerCd > 0) state.lockerCd = Math.max(0, state.lockerCd - dt);
 
-    // 1. Jerry 櫃子瓶蓋補給站
     if (state.stage.locker && state.lockerCd <= 0) {
       const lk = state.stage.locker;
       if (P.dist(d.x, d.y, lk.x, lk.y) < 56) {
@@ -1275,39 +1326,36 @@
         addCap(d, "straight");
         addCap(d, state.gameMode === "endless" || state.stageIndex >= 1 ? "curve" : "straight");
         sound.playLockerOpen();
-        spawnParticles(lk.x, lk.y, "#fde047", 12, "star");
-        addFloat(lk.x, lk.y - 40, "⚾ Jerry 櫃子補 +2 瓶蓋！", "#1d4ed8");
-        AI.say(d, "Jerry 櫃子裡有瓶蓋！", 1.8);
+        spawnParticles(lk.x, lk.y, "#fde047", 11, "star");
+        addFloat(lk.x, lk.y - 40, "⚾ Jerry 櫃子補 +2 瓶蓋", "#1d4ed8");
+        AI.say(d, "Jerry 櫃子裡有瓶蓋！", 1.7);
       }
     }
 
-    // 2. 跑壘系統（1B → 2B → 3B → HOME）
     const bases = state.stage.bases;
     if (bases && bases.length >= 4) {
       const b = bases[state.nextBaseIndex];
       if (P.dist(d.x, d.y, b.x, b.y) < 44) {
         const baseNum = state.nextBaseIndex + 1;
         sound.playBaseStep(baseNum);
-        d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 38);
+        d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 34);
         d.baseBurstTimer = Math.max(d.baseBurstTimer, C.PLAYER.baseBurstDuration);
 
         if (baseNum < 4) {
-          const pts = bumpScore(100);
-          addFloat(b.x, b.y - 34, `✅ 踩到 ${b.label}！+${pts}`, "#d97706");
+          const pts = bumpScore(90);
+          addFloat(b.x, b.y - 34, `✅ ${b.label} 輔助加速 +${pts}`, "#d97706");
           spawnParticles(b.x, b.y, "#facc15", 8, "star");
           state.nextBaseIndex = baseNum;
         } else {
-          // 跑回本壘！HOME RUN!
           state.homeRuns += 1;
           state.nextBaseIndex = 0;
-          state.affection = Math.min(100, state.affection + 15);
+          state.affection = Math.min(100, state.affection + 5);
           addCap(d, "homerun");
-          const pts = bumpScore(450);
-          spawnYellowRibbons(b.x, b.y, 26);
-          addFloat(b.x, b.y - 46, `🏠 跑回本壘！+15%心動 +金蓋 +${pts}`, "#be185d");
-          AI.say(d, AI.pickRandom(C.QUOTES.dongHomeRun), 2.3);
-          addShake(6);
-          if (handleAffectionThreshold()) return true;
+          const pts = bumpScore(320);
+          spawnYellowRibbons(b.x, b.y, 18);
+          addFloat(b.x, b.y - 46, `🏠 回本壘！+5%心動 +金蓋 +${pts}`, "#be185d");
+          AI.say(d, AI.pickRandom(C.QUOTES.dongHomeRun), 2.0);
+          handleAffectionThreshold();
         }
       }
     }
@@ -1319,7 +1367,6 @@
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
     if (state.waveBannerTimer > 0) state.waveBannerTimer = Math.max(0, state.waveBannerTimer - dt);
 
-    // 飄落花瓣 / 銀杏葉氛圍粒子（手機自動減量）
     state.petalTimer -= dt;
     const petalCap = state.isMobile ? 48 : 115;
     if (state.petalTimer <= 0 && state.particles.length < petalCap) {
@@ -1369,7 +1416,6 @@
       return;
     }
 
-    // 首頁背景動態展示
     if (state.mode === "title") {
       const d = state.dong;
       const t = state.time;
@@ -1383,7 +1429,7 @@
 
       AI.updateCL(state.cl, dt, {
         dong: d, xiaocens: state.xiaocens, stage: state.stage,
-        isAttract: true, worldW: state.worldW, worldH: state.worldH,
+        isAttract: true, worldW: state.worldW, worldH: state.worldH, confessPhase: false,
       });
       for (let i = 0; i < state.xiaocens.length; i++) {
         AI.updateXiaocen(state.xiaocens[i], dt, {
@@ -1443,7 +1489,6 @@
       tryPitchOrSwing(ang);
     }
 
-    // 董董移動
     if (d.dashTimer > 0) {
       d.dashTimer = Math.max(0, d.dashTimer - dt);
       d.vx = d.dashDir.x * C.PLAYER.dashSpeed;
@@ -1454,8 +1499,8 @@
       let mult = 1.0;
       if (d.coffeeTimer > 0) mult = Math.max(mult, C.PLAYER.coffeeMult);
       if (d.chickenTimer > 0) mult = Math.max(mult, C.PLAYER.chickenMult);
-      if (d.baseBurstTimer > 0) mult = Math.max(mult, 1.22);
-      if (state.combo >= 5) mult *= 1.08; // FEVER 手感微加速
+      if (d.baseBurstTimer > 0) mult = Math.max(mult, 1.2);
+      if (state.combo >= 5) mult *= 1.08;
       const targetVx = mv.x * C.PLAYER.speed * mult;
       const targetVy = mv.y * C.PLAYER.speed * mult;
       const blend = 1 - Math.exp(-16 * dt);
@@ -1476,8 +1521,7 @@
       d.walkPhase += dt * (spd * 0.055);
     }
 
-    // 跑壘與 Jerry 櫃子
-    if (updateBasesAndLocker(dt)) return;
+    updateBasesAndLocker(dt);
 
     // 撿取道具
     for (let i = state.items.length - 1; i >= 0; i--) {
@@ -1485,12 +1529,12 @@
       if (P.dist(d.x, d.y, it.x, it.y) < d.radius + 22) {
         const def = C.ITEMS[it.type];
         if (def.isGift) {
-          const gained = bumpScore(d.holdingGift && d.holdingGift !== it.type ? 120 : 100);
-          const prefix = d.holdingGift && d.holdingGift !== it.type ? "換成" : "拿到";
-          addFloat(it.x, it.y - 26, `${prefix} ${def.short}！+${gained}`, def.color);
+          const isWish = state.cl.wishGift && it.type === state.cl.wishGift;
+          const gained = bumpScore(isWish ? 180 : 100);
+          addFloat(it.x, it.y - 26, isWish ? `💖 心願${def.short}！快送 CL +${gained}` : `拿到 ${def.short}！+${gained}`, isWish ? "#be185d" : def.color);
           d.holdingGift = it.type;
           sound.playGiftPickup();
-          spawnParticles(it.x, it.y, def.color, 9, "star");
+          spawnParticles(it.x, it.y, isWish ? "#ec4899" : def.color, isWish ? 13 : 9, isWish ? "heart" : "star");
           if (Math.random() < 0.65) AI.say(d, AI.pickRandom(C.QUOTES.dongGiftPickup), 1.9);
         } else {
           const gained = bumpScore(def.score);
@@ -1515,13 +1559,13 @@
             addFloat(it.x, it.y - 26, `🌀 變化曲球 +1`, "#0284c7");
           } else if (def.id === "cap_gold") {
             addCap(d, "homerun");
-            addFloat(it.x, it.y - 26, `🌟 金蓋全壘打球！`, "#d97706");
+            addFloat(it.x, it.y - 26, `🌟 金蓋全壘打球`, "#d97706");
           } else if (def.id === "decoy") {
             d.decoys = Math.min(C.PLAYER.maxDecoys, d.decoys + 1);
             addFloat(it.x, it.y - 26, `🀄 maj誘餌 +1`, "#0f766e");
           } else if (def.id === "mahjong_card") {
             d.shield = true;
-            addFloat(it.x, it.y - 26, `🛡 免死金牌啟動！`, "#0284c7");
+            addFloat(it.x, it.y - 26, `🛡 免死金牌啟動`, "#0284c7");
           } else if (def.id === "dice") {
             applyDiceBuff(d, it);
           }
@@ -1530,21 +1574,23 @@
           }
         }
         state.items.splice(i, 1);
-        if (handleAffectionThreshold()) return;
+        handleAffectionThreshold();
       }
     }
 
-    // 定期補道具
+    // 定期補道具（優先保證場上有 CL 心願禮物）
     state.itemRespawnTimer -= dt;
     if (state.itemRespawnTimer <= 0 && state.items.length < state.stage.targetItems) {
+      const hasWish = state.cl.wishGift && state.items.some((it) => it.type === state.cl.wishGift);
       const hasGift = state.items.some((it) => C.ITEMS[it.type].isGift);
-      if (!hasGift) {
-        const giftPool = ["boba", "rose", "hotpot", "ticket"];
-        spawnItem(giftPool[Math.floor(Math.random() * giftPool.length)]);
+      if (!hasWish && Math.random() < 0.65) {
+        spawnItem(state.cl.wishGift);
+      } else if (!hasGift) {
+        spawnItem(pickWishGift());
       } else {
         spawnItem();
       }
-      state.itemRespawnTimer = state.gameMode === "endless" ? 1.8 : 2.3;
+      state.itemRespawnTimer = state.gameMode === "endless" ? 1.85 : 2.3;
     }
 
     for (let i = state.decoys.length - 1; i >= 0; i--) {
@@ -1558,6 +1604,7 @@
     AI.updateCL(state.cl, dt, {
       dong: d, xiaocens: state.xiaocens, stage: state.stage,
       isAttract: false, worldW: state.worldW, worldH: state.worldH,
+      confessPhase: state.confessPhase,
     });
     for (let i = 0; i < state.xiaocens.length; i++) {
       AI.updateXiaocen(state.xiaocens[i], dt, {
@@ -1580,29 +1627,47 @@
       });
     }
 
-    // 董董與 CL 心動互動
+    // 董董與 CL 互動（當面告白 / 心願送禮 / 普通心動）
     const dCL = P.dist(d.x, d.y, state.cl.x, state.cl.y);
-    if (dCL < C.CL.auraRadius && state.cl.loveCooldown <= 0) {
+    if (state.confessPhase && dCL < C.CL.confessRadius) {
+      sound.playVictory();
+      spawnParticles(state.cl.x, state.cl.y, "#ec4899", 26, "heart");
+      AI.say(state.cl, AI.pickRandom(C.QUOTES.clConfessDone), 2.5);
+      syncHUD();
+      completeStage();
+      return;
+    }
+
+    if (!state.confessPhase && dCL < C.CL.auraRadius && state.cl.loveCooldown <= 0) {
       const holding = d.holdingGift;
       if (holding) {
         const g = C.ITEMS[holding];
+        const isWish = state.cl.wishGift && holding === state.cl.wishGift;
         d.holdingGift = null;
         state.giftsDelivered += 1;
-        state.affection = Math.min(100, state.affection + g.affection);
-        const gained = bumpScore(g.score);
+        if (isWish) state.wishGiftsHit += 1;
+        const affGain = isWish ? Math.round(g.affection * C.CL.wishMultiplier) : g.affection;
+        state.affection = Math.min(100, state.affection + affGain);
+        const gained = bumpScore(isWish ? Math.round(g.score * 1.5) : g.score);
         sound.playLove(true);
         state.hitstop = 0.06;
-        addShake(5);
-        spawnParticles(state.cl.x, state.cl.y, "#ec4899", 16, "heart");
-        addFloat(state.cl.x, state.cl.y - 48, `${g.icon} 心動 +${g.affection}%！+${gained}`, "#be185d");
-        AI.say(state.cl, AI.pickRandom(C.QUOTES.clGift), 2.5);
+        addShake(isWish ? 7 : 5);
+        spawnParticles(state.cl.x, state.cl.y, "#ec4899", isWish ? 22 : 16, "heart");
+        addFloat(
+          state.cl.x,
+          state.cl.y - 48,
+          isWish ? `💖 心願命中！+${affGain}% 心動 +${gained}` : `${g.icon} 心動 +${affGain}%！+${gained}`,
+          "#be185d"
+        );
+        AI.say(state.cl, isWish ? `哇！我最想收到${g.short}了💖` : AI.pickRandom(C.QUOTES.clGift), 2.6);
+        state.cl.wishGift = pickWishGift(holding);
 
         for (let i = 0; i < state.xiaocens.length; i++) {
           const xc = state.xiaocens[i];
-          if (g.stunXiaocen || P.dist(state.cl.x, state.cl.y, xc.x, xc.y) < 360) {
+          if (g.stunXiaocen || isWish || P.dist(state.cl.x, state.cl.y, xc.x, xc.y) < 360) {
             xc.state = "stun";
-            xc.stateTimer = g.stunXiaocen || 1.1;
-            AI.say(xc, AI.pickRandom(C.QUOTES.xiaocenStun), 1.8);
+            xc.stateTimer = Math.max(xc.stateTimer, g.stunXiaocen || (isWish ? 1.4 : 0.9));
+            AI.say(xc, AI.pickRandom(xc.variant === "yuxiang" ? C.QUOTES.yuxiangStun : C.QUOTES.xiaocenStun), 1.6);
             spawnParticles(xc.x, xc.y, "#fde047", 9, "star");
           }
           if (g.slowXiaocen) xc.slowTimer = Math.max(xc.slowTimer, g.slowXiaocen);
@@ -1623,10 +1688,10 @@
       );
       state.cl.escapeTarget = farWps[Math.floor(Math.random() * Math.min(2, farWps.length))];
 
-      if (handleAffectionThreshold()) return;
+      handleAffectionThreshold();
     }
 
-    // 險閃與碰撞檢查
+    // 險閃與雙壞人碰撞檢查
     for (let i = 0; i < state.xiaocens.length; i++) {
       const xc = state.xiaocens[i];
       const dXC = P.dist(d.x, d.y, xc.x, xc.y);
@@ -1641,11 +1706,12 @@
       ) {
         xc.nearMissCooldown = C.XIAOCEN.nearMissCooldown;
         state.nearMisses += 1;
-        d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 35);
+        d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 34);
         const gained = bumpScore(180);
         sound.playNearMiss();
         state.hitstop = 0.04;
-        addFloat(d.x, d.y - 44, `⚡ 險閃${xc.isPhantom ? "聖人" : "小岑"}！+${gained}`, "#0284c7");
+        const foeName = xc.variant === "yuxiang" ? "黃昱翔" : xc.isPhantom ? "聖人" : "小岑";
+        addFloat(d.x, d.y - 44, `⚡ 險閃${foeName}！+${gained}`, "#0284c7");
         AI.say(d, AI.pickRandom(C.QUOTES.dongNearMiss), 1.5);
         spawnParticles(d.x, d.y, "#38bdf8", 9, "star");
       }
@@ -1653,23 +1719,23 @@
       if (dXC < hitDist && d.invulnTimer <= 0 && xc.state !== "stun" && xc.state !== "decoy") {
         if (d.shield) {
           d.shield = false;
-          d.invulnTimer = 1.25;
+          d.invulnTimer = 1.1;
           xc.state = "stun";
-          xc.stateTimer = 1.3;
+          xc.stateTimer = 1.1;
           addShake(7);
           sound.playShieldBreak();
           addFloat(d.x, d.y - 42, "🛡 免死金牌擋下！", "#0284c7");
           spawnParticles(d.x, d.y, "#38bdf8", 12, "star");
         } else {
           xc.state = "stun";
-          xc.stateTimer = 0.95;
-          if (damageDong(xc.x, xc.y, "血虧 -1❤")) return;
+          xc.stateTimer = 0.85;
+          const byName = xc.variant === "yuxiang" ? "被黃昱翔抓住！-1❤" : "血虧 -1❤";
+          if (damageDong(xc.x, xc.y, byName)) return;
         }
         break;
       }
     }
 
-    // 攝影機平滑跟隨（適應直向與橫向螢幕）
     const targetScale = computeTargetScale();
     state.cam.scale += (targetScale - state.cam.scale) * (1 - Math.exp(-6 * dt));
     const lookX = d.x + d.vx * 0.16;
@@ -1683,9 +1749,7 @@
 
   // ---------- 鍵盤、滑鼠點擊投球、背景自動暫停與手機觸控 ----------
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && state.mode === "playing") {
-      togglePause();
-    }
+    if (document.hidden && state.mode === "playing") togglePause();
   });
 
   window.addEventListener("keydown", (e) => {
@@ -1729,7 +1793,6 @@
   window.addEventListener("keyup", (e) => keys.delete(e.code));
   window.addEventListener("blur", () => keys.clear());
 
-  // 桌機點擊畫面可直接朝滑鼠方向投出瓶蓋棒球！
   canvas.addEventListener("pointerdown", (e) => {
     if (isMobile || state.mode !== "playing" || e.button !== 0) return;
     sound.unlock();
@@ -1739,7 +1802,6 @@
     capQueued = true;
   });
 
-  // 虛擬搖桿（擴大觸控範圍，支援靈敏單手操控）
   const joyZone = document.getElementById("joystick-zone");
   const joyKnob = document.getElementById("joystick-knob");
   let joyPointerId = null;
@@ -1799,7 +1861,6 @@
     capQueued = true;
   });
 
-  // 模式切換
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
@@ -1813,7 +1874,6 @@
     });
   });
 
-  // 難度切換（記住玩家偏好）
   function applyDiffButtons() {
     document.querySelectorAll(".diff-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.diff === selectedDiff);
@@ -1834,7 +1894,6 @@
     });
   });
 
-  // 關卡選擇
   document.querySelectorAll(".stage-chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".stage-chip").forEach((b) => b.classList.remove("active"));
@@ -1900,7 +1959,6 @@
     sound.playPickup(3);
   });
 
-  // 啟動主迴圈
   loadStage(0, true, "story");
   let lastTs = performance.now();
   function frame(ts) {

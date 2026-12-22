@@ -337,7 +337,12 @@ window.NTUEE_RENDERER = (function () {
         grad.addColorStop(0, "rgba(245, 158, 11, 0.32)");
         grad.addColorStop(1, "rgba(245, 158, 11, 0.0)");
       } else {
-        grad.addColorStop(0, xc.isPhantom ? "rgba(192, 132, 252, 0.20)" : "rgba(124, 58, 237, 0.20)");
+        const col = xc.variant === "yuxiang"
+          ? "rgba(220, 38, 38, 0.22)"
+          : xc.isPhantom
+            ? "rgba(192, 132, 252, 0.20)"
+            : "rgba(124, 58, 237, 0.20)";
+        grad.addColorStop(0, col);
         grad.addColorStop(1, "rgba(124, 58, 237, 0.0)");
       }
       ctx.fillStyle = grad;
@@ -630,20 +635,22 @@ window.NTUEE_RENDERER = (function () {
     const facingX = Math.cos(actor.angle || 0);
 
     if (role === "cl") {
-      const aura = 1 + Math.sin(time * 4.5) * 0.06;
-      const ag = ctx.createRadialGradient(actor.x, actor.y, 12, actor.x, actor.y, C.CL.auraRadius * aura);
-      ag.addColorStop(0, "rgba(236, 72, 153, 0.24)");
-      ag.addColorStop(0.7, "rgba(244, 114, 182, 0.14)");
+      const isConfess = Boolean(actor.confessSpotlight);
+      const aura = 1 + Math.sin(time * (isConfess ? 8 : 4.5)) * (isConfess ? 0.14 : 0.06);
+      const rad = (isConfess ? C.CL.confessRadius + 24 : C.CL.auraRadius) * aura;
+      const ag = ctx.createRadialGradient(actor.x, actor.y, 12, actor.x, actor.y, rad);
+      ag.addColorStop(0, isConfess ? "rgba(236, 72, 153, 0.42)" : "rgba(236, 72, 153, 0.24)");
+      ag.addColorStop(0.7, isConfess ? "rgba(251, 113, 133, 0.24)" : "rgba(244, 114, 182, 0.14)");
       ag.addColorStop(1, "rgba(244, 114, 182, 0)");
       ctx.fillStyle = ag;
       ctx.beginPath();
-      ctx.arc(actor.x, actor.y, C.CL.auraRadius * aura, 0, Math.PI * 2);
+      ctx.arc(actor.x, actor.y, rad, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(236, 72, 153, 0.42)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isConfess ? "#db2777" : "rgba(236, 72, 153, 0.42)";
+      ctx.lineWidth = isConfess ? 3.5 : 2;
       ctx.setLineDash([7, 7]);
       ctx.beginPath();
-      ctx.arc(actor.x, actor.y, C.CL.auraRadius, 0, Math.PI * 2);
+      ctx.arc(actor.x, actor.y, isConfess ? C.CL.confessRadius : C.CL.auraRadius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -673,8 +680,13 @@ window.NTUEE_RENDERER = (function () {
       bodyColor = "#f472b6"; accentColor = "#fff1f2"; hairColor = "#3b2314";
       labelText = "CL"; pillCol = "#db2777";
     } else if (role === "xiaocen") {
-      bodyColor = isPhantom ? "#a855f7" : "#6d28d9"; accentColor = "#ef4444"; hairColor = "#18181b";
-      labelText = isPhantom ? "紫微聖人" : "小岑"; pillCol = isPhantom ? "#9333ea" : "#6d28d9";
+      if (actor.variant === "yuxiang") {
+        bodyColor = "#b91c1c"; accentColor = "#fde047"; hairColor = "#111827";
+        labelText = "黃昱翔"; pillCol = "#991b1b";
+      } else {
+        bodyColor = isPhantom ? "#a855f7" : "#6d28d9"; accentColor = "#ef4444"; hairColor = "#18181b";
+        labelText = isPhantom ? "紫微聖人" : "小岑"; pillCol = isPhantom ? "#9333ea" : "#6d28d9";
+      }
     } else if (role === "npc") {
       const def = C.NPCS[actor.id];
       bodyColor = def.color; accentColor = def.accent; hairColor = def.hair;
@@ -779,10 +791,29 @@ window.NTUEE_RENDERER = (function () {
 
     // NPC 小道具圖示提示
     if (role === "npc") {
-      const iconMap = { yuan: "🍗", zixiang: "🀄", haoyu: "⚾", yuxiang: "⚔️", luoyi: "📹" };
+      const iconMap = { yuan: "🍗", zixiang: "🀄", haoyu: "⚡", luoyi: "📹" };
       ctx.font = "14px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(iconMap[actor.id] || "", 19, -8);
+    }
+
+    // CL 心願禮物氣泡（提示哪份禮物加乘最高！）
+    if (role === "cl" && actor.wishGift && !actor.confessSpotlight) {
+      const wg = C.ITEMS[actor.wishGift];
+      if (wg) {
+        const wy = -26 + Math.sin(time * 5) * 2.5;
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
+        ctx.strokeStyle = "#ec4899";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(26, wy, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = "14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(wg.icon, 26, wy + 1);
+      }
     }
 
     if (role === "xiaocen" && actor.state === "stun") {
@@ -929,7 +960,7 @@ window.NTUEE_RENDERER = (function () {
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(ang);
-      ctx.fillStyle = xc.isPhantom ? "#c084fc" : "#7c3aed";
+      ctx.fillStyle = xc.variant === "yuxiang" ? "#dc2626" : xc.isPhantom ? "#c084fc" : "#7c3aed";
       ctx.strokeStyle = "#fff";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1018,7 +1049,7 @@ window.NTUEE_RENDERER = (function () {
       ctx.fill();
     }
     for (const xc of state.xiaocens) {
-      ctx.fillStyle = xc.isPhantom ? "#c084fc" : "#a855f7";
+      ctx.fillStyle = xc.variant === "yuxiang" ? "#ef4444" : xc.isPhantom ? "#c084fc" : "#a855f7";
       ctx.strokeStyle = "#fff";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1048,8 +1079,9 @@ window.NTUEE_RENDERER = (function () {
     const {
       stage, cam, time, dong, cl, xiaocens, npcs, items, decoys,
       projectiles, enemyProjectiles, particles, floats, worldW, worldH,
-      nextBaseIndex, lockerCd, combo,
+      nextBaseIndex, lockerCd, combo, confessPhase,
     } = state;
+    cl.confessSpotlight = Boolean(confessPhase);
 
     ctx.save();
     ctx.clearRect(0, 0, vw, vh);
@@ -1109,6 +1141,26 @@ window.NTUEE_RENDERER = (function () {
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + Math.sin(time * 8) * 0.14})`;
       ctx.lineWidth = 10;
       ctx.strokeRect(5, 5, vw - 10, vh - 10);
+      ctx.restore();
+    }
+
+    // 告白最終階段提示橫幅
+    if (state.mode === "playing" && confessPhase) {
+      ctx.save();
+      const bw = Math.min(vw - 24, 390);
+      const pulse = 0.88 + Math.sin(time * 7) * 0.12;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "rgba(190, 24, 93, 0.92)";
+      roundRectPath(ctx, vw / 2 - bw / 2, 108, bw, 46, 23);
+      ctx.fill();
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = `900 ${vw < 500 ? 15 : 18}px "Noto Sans TC", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("💖 心動滿點！快衝去跟 CL 當面告白！", vw / 2, 131);
       ctx.restore();
     }
 
