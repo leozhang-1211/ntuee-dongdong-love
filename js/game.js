@@ -52,6 +52,12 @@
   const elTouchCapText = document.getElementById("touch-cap-text");
   const elTouchDecoyCount = document.getElementById("touch-decoy-count");
 
+  const elHudTop = elHud.querySelector(".hud-top");
+  const elTouchActions = elTouch.querySelector(".touch-actions");
+  const elTouchDash = document.getElementById("touch-dash");
+  const elJoyZone = document.getElementById("joystick-zone");
+  const elJoyBase = document.getElementById("joystick-base");
+
   const elStoryPicker = document.getElementById("story-stage-picker");
   const elEndlessInfo = document.getElementById("endless-info-box");
 
@@ -73,12 +79,20 @@
   let prevOverlayBeforeBoard = scrTitle;
   let lastRunRecord = null;
   let enemyIdCounter = 1;
+  // 手機自適應畫質：偵測到掉幀時自動降低解析度，維持流暢
+  let dprCap = isMobile ? 1.5 : 2;
+  let perfAccum = 0;
+  let perfFrames = 0;
+  let hudMeasureTimer = 0;
 
   const state = {
     mode: "title", // title / playing / paused / intermission / victory / defeat
     gameMode: "story",
     difficulty: selectedDiff,
     isMobile,
+    hudTop: 0,
+    hudBottom: 0,
+    camTarget: 1,
     stageIndex: 0,
     stage: STAGES[0],
     worldW: C.WORLD_W,
@@ -167,11 +181,56 @@
   function resize() {
     vw = window.innerWidth;
     vh = window.innerHeight;
-    const maxDpr = isMobile ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     canvas.width = Math.round(vw * dpr);
     canvas.height = Math.round(vh * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hudMeasureTimer = 0;
+  }
+
+  // 量測 HUD 上緣與觸控按鈕下緣，讓雷達、方向箭頭與橫幅不被遮住
+  function measureHudInsets() {
+    if (elHud.classList.contains("hidden")) return;
+    let top = elHudTop.getBoundingClientRect().bottom;
+    if (!elMobileBar.classList.contains("hidden")) {
+      top = Math.max(top, elMobileBar.getBoundingClientRect().bottom);
+    }
+    state.hudTop = Math.min(Math.round(vh * 0.42), Math.round(top));
+    let bottom = 0;
+    if (isMobile && !elTouch.classList.contains("hidden")) {
+      let minTop = elTouchActions.getBoundingClientRect().top;
+      if (!elJoyZone.classList.contains("active")) {
+        minTop = Math.min(minTop, elJoyBase.getBoundingClientRect().top);
+      }
+      bottom = Math.min(Math.round(vh * 0.42), Math.max(0, vh - minTop));
+    }
+    state.hudBottom = Math.round(bottom);
+  }
+
+  function buzz(ms) {
+    if (!isMobile || !navigator.vibrate) return;
+    try {
+      navigator.vibrate(ms);
+    } catch (_) {
+      // 部分瀏覽器不支援震動
+    }
+  }
+
+  // HUD 只在數值改變時才寫入 DOM，避免每幀重排造成手機卡頓
+  function setText(el, txt) {
+    if (el._t !== txt) {
+      el._t = txt;
+      el.textContent = txt;
+    }
+  }
+
+  function setStyle(el, prop, val) {
+    const k = "_s_" + prop;
+    if (el[k] !== val) {
+      el[k] = val;
+      if (prop.startsWith("--")) el.style.setProperty(prop, val);
+      else el.style[prop] = val;
+    }
   }
   window.addEventListener("resize", resize);
   resize();
@@ -453,6 +512,10 @@
       // 直向手機拉遠視野，搭配右上迷你雷達與心願箭頭，完整掌握整張地圖！
       return Math.max(0.44, Math.min(0.68, vw / 790));
     }
+    if (isMobile && vh < 560) {
+      // 橫向手機高度很矮：再拉遠一點，上下才看得到壞人
+      return Math.max(0.5, Math.min(0.82, vh / 640));
+    }
     return Math.max(0.70, Math.min(1.08, Math.min(vw / 1080, vh / 680)));
   }
 
@@ -525,6 +588,8 @@
     seedStageItems();
 
     state.cam.scale = computeTargetScale();
+    state.camTarget = state.cam.scale;
+    hudMeasureTimer = 0;
     state.cam.x = state.mode === "title" ? state.worldW / 2 : d.x;
     state.cam.y = state.mode === "title" ? state.worldH / 2 : d.y;
     clampCamera();
@@ -1067,70 +1132,77 @@
     const d = state.dong;
     const diff = getDiff();
     const isEndless = state.gameMode === "endless";
+    const compact = vw < 720;
 
-    elHp.textContent = "❤️".repeat(d.hp) + "🤍".repeat(Math.max(0, state.maxHp - d.hp));
-    elStage.textContent = isEndless ? `無限 · W${state.wave}` : state.stage.name;
-    elDiffPill.textContent = `${diff.icon} ${diff.label}`;
+    setText(elHp, "❤️".repeat(Math.max(0, d.hp)) + "🤍".repeat(Math.max(0, state.maxHp - d.hp)));
+    setText(elStage, isEndless ? `無限 · W${state.wave}` : compact ? `${state.stageIndex + 1}·${state.stage.shortName}` : state.stage.name);
+    setText(elDiffPill, `${diff.icon} ${diff.label}`);
     elWavePill.classList.toggle("hidden", !isEndless);
     if (isEndless) {
-      elWavePill.textContent = `${Math.floor(state.runTime)}s · 敵×${state.xiaocens.length}`;
+      setText(elWavePill, compact ? `${Math.floor(state.runTime)}s·敵${state.xiaocens.length}` : `${Math.floor(state.runTime)}s · 敵×${state.xiaocens.length}`);
     }
 
     if (state.confessPhase) {
-      elAffLabel.textContent = "💖 快衝去跟 CL 當面告白！";
+      setText(elAffLabel, compact ? "💖 衝去告白！" : "💖 快衝去跟 CL 當面告白！");
     } else {
-      elAffLabel.textContent = isEndless ? `❤ Wave ${state.wave} 心動進度` : "❤ CL 心動值";
+      setText(elAffLabel, isEndless ? `❤ Wave ${state.wave} 心動` : "❤ CL 心動值");
     }
 
-    elScore.textContent = state.score.toLocaleString();
-    if (state.combo >= 2 && state.comboTimer > 0) {
-      elCombo.textContent = `×${(1 + (state.combo - 1) * 0.25).toFixed(2).replace(/\.00$/, "")}`;
-      elCombo.classList.remove("hidden");
-    } else {
-      elCombo.classList.add("hidden");
+    setText(elScore, state.score.toLocaleString());
+    const showCombo = state.combo >= 2 && state.comboTimer > 0;
+    if (showCombo) {
+      setText(elCombo, `×${(1 + (state.combo - 1) * 0.25).toFixed(2).replace(/\.00$/, "")}`);
     }
+    elCombo.classList.toggle("hidden", !showCombo);
 
     const pct = Math.min(100, Math.round(state.affection));
-    elAffPct.textContent = state.confessPhase ? "告白！" : `${pct}%`;
-    elAffFill.style.width = `${pct}%`;
+    setText(elAffPct, state.confessPhase ? "告白！" : `${pct}%`);
+    setStyle(elAffFill, "width", `${pct}%`);
 
     const wish = state.cl && state.cl.wishGift ? C.ITEMS[state.cl.wishGift] : null;
     if (d.holdingGift) {
       const g = C.ITEMS[d.holdingGift];
       const isWish = wish && d.holdingGift === wish.id;
-      elGiftIcon.textContent = g.icon;
-      elGiftName.textContent = isWish
-        ? `✅ 正確！快送 CL：${g.short}`
-        : `⚠ 拿錯(${g.short}) · 要 ${wish ? wish.icon + wish.short : ""}`;
+      setText(elGiftIcon, g.icon);
+      if (isWish) {
+        setText(elGiftName, compact ? `✅ 送 CL：${g.short}` : `✅ 正確！快送 CL：${g.short}`);
+      } else {
+        setText(elGiftName, compact ? `⚠ 拿錯·要${wish ? wish.icon + wish.short : ""}` : `⚠ 拿錯(${g.short}) · 要 ${wish ? wish.icon + wish.short : ""}`);
+      }
       elGiftPill.classList.toggle("holding", Boolean(isWish));
     } else if (wish && !state.confessPhase) {
-      elGiftIcon.textContent = wish.icon;
-      elGiftName.textContent = `必拿 CL 心願：${wish.short}`;
+      setText(elGiftIcon, wish.icon);
+      setText(elGiftName, compact ? `要：${wish.short}` : `必拿 CL 心願：${wish.short}`);
       elGiftPill.classList.remove("holding");
     } else {
-      elGiftIcon.textContent = "💖";
-      elGiftName.textContent = state.confessPhase ? "當面告白！" : "空手";
+      setText(elGiftIcon, "💖");
+      setText(elGiftName, state.confessPhase ? "當面告白！" : "空手");
       elGiftPill.classList.toggle("holding", state.confessPhase);
     }
 
-    elStrikeouts.textContent = `⚾ K${state.strikeouts}`;
+    setText(elStrikeouts, `⚾ K${state.strikeouts}`);
 
-    const staminaPct = `${Math.round((d.stamina / C.PLAYER.staminaMax) * 100)}%`;
-    elStaminaFill.style.width = staminaPct;
-    elMobileStamina.style.width = staminaPct;
+    const staPct = Math.round((d.stamina / C.PLAYER.staminaMax) * 100);
+    const staminaPct = `${staPct}%`;
+    setStyle(elStaminaFill, "width", staminaPct);
+    setStyle(elMobileStamina, "width", staminaPct);
+    if (isMobile) {
+      setStyle(elTouchDash, "--sta", String(staPct));
+      elTouchDash.classList.toggle("low", d.stamina < C.PLAYER.dashCost);
+    }
 
-    elDecoys.textContent = `×${d.decoys}`;
+    setText(elDecoys, `×${d.decoys}`);
     elDecoyBtn.classList.toggle("empty", d.decoys <= 0);
-    elTouchDecoyCount.textContent = String(d.decoys);
+    setText(elTouchDecoyCount, String(d.decoys));
 
     const curCap = C.CAP_TYPES[nextCapType(d)] || C.CAP_TYPES.straight;
-    elCaps.textContent = `×${d.caps}`;
-    elCapLabel.textContent = `${curCap.icon} ${curCap.short} (F)`;
+    setText(elCaps, `×${d.caps}`);
+    setText(elCapLabel, `${curCap.icon} ${curCap.short} (F)`);
     elCapBtn.classList.toggle("empty", d.caps <= 0);
 
-    elTouchCapCount.textContent = String(d.caps);
-    elTouchCapIcon.textContent = d.caps > 0 ? curCap.icon : "🏏";
-    elTouchCapText.textContent = d.caps > 0 ? curCap.short : "揮擊";
+    setText(elTouchCapCount, String(d.caps));
+    setText(elTouchCapIcon, d.caps > 0 ? curCap.icon : "🏏");
+    setText(elTouchCapText, d.caps > 0 ? curCap.short : "揮擊");
     elTouchCap.classList.toggle("empty", d.caps <= 0);
 
     const speedActive = d.coffeeTimer > 0 || d.chickenTimer > 0;
@@ -1138,13 +1210,20 @@
     elBuffSpeed.classList.toggle("hidden", !speedActive);
     elMobileSpeed.classList.toggle("hidden", !speedActive);
     if (speedActive) {
-      elBuffSpeed.textContent = speedTxt;
-      elMobileSpeed.textContent = speedTxt;
+      setText(elBuffSpeed, speedTxt);
+      setText(elMobileSpeed, speedTxt);
     }
 
     elBuffShield.classList.toggle("hidden", !d.shield);
     elMobileShield.classList.toggle("hidden", !d.shield);
-    elMobileCapType.textContent = d.caps > 0 ? `${curCap.icon} ${curCap.short}` : "🏏 揮擊";
+    setText(elMobileCapType, d.caps > 0 ? `${curCap.icon} ${curCap.short}` : "🏏 揮擊");
+    // 手機體力改顯示在衝刺鈕外圈，精簡列只在有增益時出現
+    if (isMobile && state.mode === "playing") {
+      const showMobileBar = speedActive || d.shield;
+      const wasHidden = elMobileBar.classList.contains("hidden");
+      elMobileBar.classList.toggle("hidden", !showMobileBar);
+      if (wasHidden === showMobileBar) hudMeasureTimer = 0;
+    }
   }
 
   function applyDiceBuff(d, it) {
@@ -1432,6 +1511,7 @@
       return false;
     }
     d.hp -= 1;
+    buzz(45);
     state.hitsTaken += 1;
     state.combo = 0;
     d.invulnTimer = C.PLAYER.invulnDuration;
@@ -1687,15 +1767,24 @@
 
       const fitScale = state.gameMode === "endless" ? 0.50 : 0.68;
       state.cam.scale = Math.max(fitScale, Math.min(1.02, Math.min(vw / 1380, vh / 860)));
+      state.camTarget = state.cam.scale;
       state.cam.x = state.worldW / 2;
       state.cam.y = state.worldH / 2;
       clampCamera();
       return;
     }
 
+    // 手機上取消頓幀（hitstop），避免被誤認為卡頓
+    if (state.isMobile) state.hitstop = 0;
     if (state.hitstop > 0) {
       state.hitstop = Math.max(0, state.hitstop - dt);
       return;
+    }
+
+    hudMeasureTimer -= dt;
+    if (hudMeasureTimer <= 0) {
+      hudMeasureTimer = 0.6;
+      measureHudInsets();
     }
 
     state.runTime += dt;
@@ -1997,6 +2086,7 @@
     }
 
     const targetScale = computeTargetScale();
+    state.camTarget = targetScale;
     state.cam.scale += (targetScale - state.cam.scale) * (1 - Math.exp(-6 * dt));
     const lookX = d.x + d.vx * 0.16;
     const lookY = d.y + d.vy * 0.16;
@@ -2062,61 +2152,106 @@
     capQueued = true;
   });
 
-  const joyZone = document.getElementById("joystick-zone");
+  const joyZone = elJoyZone;
+  const joyBase = elJoyBase;
   const joyKnob = document.getElementById("joystick-knob");
   let joyPointerId = null;
   let joyOrigin = { x: 0, y: 0 };
+  let joyZoneRect = null;
+  let joyHalf = 55;
+  let joyMaxR = 46;
 
+  function placeJoyBase() {
+    joyBase.style.left = `${joyOrigin.x - joyZoneRect.left - joyHalf}px`;
+    joyBase.style.top = `${joyOrigin.y - joyZoneRect.top - joyHalf}px`;
+    joyBase.style.bottom = "auto";
+  }
+
+  // 浮動搖桿：左半部任何位置按下就從手指處開始控制，手指拖太遠時搖桿會跟著走
   joyZone.addEventListener("pointerdown", (e) => {
+    if (joyPointerId !== null) return;
     e.preventDefault();
     sound.unlock();
     joyPointerId = e.pointerId;
-    const rect = joyZone.getBoundingClientRect();
-    joyOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    joyZone.setPointerCapture(e.pointerId);
+    joyZoneRect = joyZone.getBoundingClientRect();
+    joyHalf = (joyBase.offsetWidth || 110) / 2;
+    joyMaxR = Math.max(36, joyHalf * 0.82);
+    const ox = Math.max(joyHalf + 4, Math.min(joyZoneRect.width - joyHalf - 4, e.clientX - joyZoneRect.left));
+    const oy = Math.max(joyHalf + 4, Math.min(joyZoneRect.height - joyHalf - 4, e.clientY - joyZoneRect.top));
+    joyOrigin = { x: joyZoneRect.left + ox, y: joyZoneRect.top + oy };
+    placeJoyBase();
+    joyZone.classList.add("active");
+    try {
+      joyZone.setPointerCapture(e.pointerId);
+    } catch (_) {
+      // ignore
+    }
     updateJoy(e.clientX, e.clientY);
   });
   joyZone.addEventListener("pointermove", (e) => {
     if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
     updateJoy(e.clientX, e.clientY);
   });
   const resetJoy = (e) => {
-    if (e.pointerId !== joyPointerId) return;
+    if (e && e.pointerId !== joyPointerId) return;
     joyPointerId = null;
     touchVec.x = 0;
     touchVec.y = 0;
-    joyKnob.style.transform = "translate(-50%, -50%)";
+    joyKnob.style.transform = "translate3d(-50%, -50%, 0)";
+    joyBase.style.left = "";
+    joyBase.style.top = "";
+    joyBase.style.bottom = "";
+    joyZone.classList.remove("active");
   };
   joyZone.addEventListener("pointerup", resetJoy);
   joyZone.addEventListener("pointercancel", resetJoy);
+  joyZone.addEventListener("lostpointercapture", resetJoy);
 
   function updateJoy(cx, cy) {
-    const maxR = 44;
-    const dx = cx - joyOrigin.x;
-    const dy = cy - joyOrigin.y;
-    const d = Math.hypot(dx, dy);
-    const clamped = Math.min(maxR, d);
+    let dx = cx - joyOrigin.x;
+    let dy = cy - joyOrigin.y;
+    let d = Math.hypot(dx, dy);
     const ang = Math.atan2(dy, dx);
-    const ox = Math.cos(ang) * clamped;
-    const oy = Math.sin(ang) * clamped;
-    joyKnob.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
-    touchVec.x = clamped > 5 ? ox / maxR : 0;
-    touchVec.y = clamped > 5 ? oy / maxR : 0;
+    const follow = joyMaxR * 1.35;
+    if (d > follow) {
+      const shift = d - follow;
+      joyOrigin.x += Math.cos(ang) * shift;
+      joyOrigin.y += Math.sin(ang) * shift;
+      placeJoyBase();
+      dx = cx - joyOrigin.x;
+      dy = cy - joyOrigin.y;
+      d = follow;
+    }
+    const clamped = Math.min(joyMaxR, d);
+    const kx = Math.cos(ang) * clamped;
+    const ky = Math.sin(ang) * clamped;
+    joyKnob.style.transform = `translate3d(calc(-50% + ${kx.toFixed(1)}px), calc(-50% + ${ky.toFixed(1)}px), 0)`;
+    if (d <= joyMaxR * 0.14) {
+      touchVec.x = 0;
+      touchVec.y = 0;
+      return;
+    }
+    touchVec.x = Math.cos(ang);
+    touchVec.y = Math.sin(ang);
   }
 
   document.getElementById("touch-dash").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     sound.unlock();
+    buzz(10);
     dashQueued = true;
   });
   document.getElementById("touch-decoy").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     sound.unlock();
+    buzz(10);
     decoyQueued = true;
   });
   elTouchCap.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     sound.unlock();
+    buzz(10);
     capManualAngle = null;
     capQueued = true;
   });
@@ -2262,8 +2397,22 @@
   loadStage(0, true, "story");
   let lastTs = performance.now();
   function frame(ts) {
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    const rawDt = (ts - lastTs) / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, rawDt));
     lastTs = ts;
+    if (state.mode === "playing" && rawDt > 0 && rawDt < 0.25) {
+      perfAccum += rawDt;
+      perfFrames += 1;
+      if (perfAccum >= 2.5) {
+        const avg = perfAccum / perfFrames;
+        if (avg > 0.024 && dprCap > 1) {
+          dprCap = Math.max(1, dprCap - 0.25);
+          resize();
+        }
+        perfAccum = 0;
+        perfFrames = 0;
+      }
+    }
     update(dt);
     R.render(ctx, vw, vh, state);
     requestAnimationFrame(frame);

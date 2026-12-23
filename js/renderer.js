@@ -992,15 +992,17 @@ window.NTUEE_RENDERER = (function () {
     }
   }
 
-  function drawCLPointer(ctx, vw, vh, cam, cl, holdingGift) {
+  function drawCLPointer(ctx, vw, vh, cam, cl, holdingGift, hudTop = 0, hudBottom = 0) {
     const sx = (cl.x - cam.x) * cam.scale + vw / 2;
     const sy = (cl.y - cam.y) * cam.scale + vh / 2;
     const pad = 48;
-    if (sx > pad && sx < vw - pad && sy > pad + 35 && sy < vh - pad) return;
+    const topLim = Math.max(pad + 58, hudTop + 28);
+    const botLim = vh - Math.max(pad, hudBottom + 26);
+    if (sx > pad && sx < vw - pad && sy > topLim - 23 && sy < botLim) return;
 
     const ang = Math.atan2(sy - vh / 2, sx - vw / 2);
     const ex = Math.max(pad, Math.min(vw - pad, vw / 2 + Math.cos(ang) * (vw * 0.43)));
-    const ey = Math.max(pad + 58, Math.min(vh - pad, vh / 2 + Math.sin(ang) * (vh * 0.39)));
+    const ey = Math.max(topLim, Math.min(botLim, vh / 2 + Math.sin(ang) * (vh * 0.39)));
 
     ctx.save();
     ctx.translate(ex, ey);
@@ -1032,6 +1034,8 @@ window.NTUEE_RENDERER = (function () {
   function drawEdgePointers(ctx, vw, vh, cam, state) {
     const { xiaocens, dong, stage, lockerCd } = state;
     const pad = 34;
+    const topLim = Math.max(82, (state.hudTop || 0) + 22);
+    const botLim = vh - Math.max(38, (state.hudBottom || 0) + 22);
 
     // 離屏小岑警戒標記（手機直向特別有用！）
     for (let i = 0; i < xiaocens.length; i++) {
@@ -1042,7 +1046,7 @@ window.NTUEE_RENDERER = (function () {
       if (Math.hypot(xc.x - dong.x, xc.y - dong.y) > 950) continue;
       const ang = Math.atan2(sy - vh / 2, sx - vw / 2);
       const ex = Math.max(26, Math.min(vw - 26, vw / 2 + Math.cos(ang) * (vw * 0.45)));
-      const ey = Math.max(82, Math.min(vh - 38, vh / 2 + Math.sin(ang) * (vh * 0.40)));
+      const ey = Math.max(topLim, Math.min(botLim, vh / 2 + Math.sin(ang) * (vh * 0.40)));
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(ang);
@@ -1068,7 +1072,7 @@ window.NTUEE_RENDERER = (function () {
         if (!(wx > pad && wx < vw - pad && wy > pad + 44 && wy < vh - pad)) {
           const ang = Math.atan2(wy - vh / 2, wx - vw / 2);
           const ex = Math.max(32, Math.min(vw - 32, vw / 2 + Math.cos(ang) * (vw * 0.42)));
-          const ey = Math.max(106, Math.min(vh - 96, vh / 2 + Math.sin(ang) * (vh * 0.36)));
+          const ey = Math.max(topLim + 24, Math.min(botLim - 40, vh / 2 + Math.sin(ang) * (vh * 0.36)));
           ctx.save();
           ctx.translate(ex, ey);
           ctx.fillStyle = "#fff1f2";
@@ -1094,7 +1098,7 @@ window.NTUEE_RENDERER = (function () {
       if (!(lx > pad && lx < vw - pad && ly > pad + 44 && ly < vh - pad)) {
         const ang = Math.atan2(ly - vh / 2, lx - vw / 2);
         const ex = Math.max(36, Math.min(vw - 36, vw / 2 + Math.cos(ang) * (vw * 0.41)));
-        const ey = Math.max(92, Math.min(vh - 48, vh / 2 + Math.sin(ang) * (vh * 0.37)));
+        const ey = Math.max(topLim + 10, Math.min(botLim - 10, vh / 2 + Math.sin(ang) * (vh * 0.37)));
         ctx.save();
         ctx.translate(ex, ey);
         ctx.fillStyle = "#1d4ed8";
@@ -1120,7 +1124,9 @@ window.NTUEE_RENDERER = (function () {
     const mw = isNarrow ? 104 : vw < 820 ? 132 : 186;
     const mh = Math.round(mw * (worldH / worldW));
     const mx = vw - mw - (isNarrow ? 10 : 16);
-    const my = state.isMobile || isNarrow ? (isNarrow ? 114 : 96) : vh - mh - 18;
+    const my = state.isMobile || isNarrow
+      ? (state.hudTop ? state.hudTop + 8 : (isNarrow ? 114 : 96))
+      : vh - mh - 18;
     const sx = mw / worldW;
     const sy = mh / worldH;
 
@@ -1190,6 +1196,70 @@ window.NTUEE_RENDERER = (function () {
     ctx.restore();
   }
 
+  // ---------- 靜態地板快取：草坪、步道、建築、車棚、長椅只畫一次，大幅減輕手機 GPU 負擔 ----------
+  const STATIC_OBSTACLES = { building: true, bikerack: true, bench: true };
+  const CACHE_PAD = 40;
+  let groundCache = null;
+  if (typeof document !== "undefined" && document.fonts) {
+    // 網頁字型載入完成後重建，避免快取到備用字型
+    if (document.fonts.ready) document.fonts.ready.then(() => { groundCache = null; });
+    if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { groundCache = null; });
+  }
+
+  function getGroundCache(stage, worldW, worldH, wantScale, isMobile) {
+    const pxBudget = isMobile ? 4.2e6 : 8.5e6;
+    const fullW = worldW + CACHE_PAD * 2;
+    const fullH = worldH + CACHE_PAD * 2;
+    const maxQ = Math.min(2, Math.sqrt(pxBudget / (fullW * fullH)));
+    let q = Math.ceil(Math.max(0.5, wantScale) * 4) / 4;
+    q = Math.max(0.5, Math.min(q, Math.floor(maxQ * 4) / 4 || 0.5));
+    const key = `${stage.id}|${stage.theme}|${worldW}x${worldH}|${q}`;
+    if (groundCache && groundCache.key === key) return groundCache;
+    try {
+      const cv = document.createElement("canvas");
+      cv.width = Math.ceil(fullW * q);
+      cv.height = Math.ceil(fullH * q);
+      const g = cv.getContext("2d");
+      if (!g) return null;
+      g.scale(q, q);
+      g.translate(CACHE_PAD, CACHE_PAD);
+      drawGround(g, stage, 0, worldW, worldH);
+      for (let i = 0; i < stage.obstacles.length; i++) {
+        const ob = stage.obstacles[i];
+        if (STATIC_OBSTACLES[ob.type]) drawObstacle(g, ob, stage, 0);
+      }
+      groundCache = { key, canvas: cv, q };
+      return groundCache;
+    } catch (_) {
+      groundCache = null;
+      return null;
+    }
+  }
+
+  function drawGroundLayer(ctx, state, vw, vh, dpr) {
+    const { stage, cam, worldW, worldH, time } = state;
+    const want = (state.camTarget || cam.scale) * dpr;
+    const cache = getGroundCache(stage, worldW, worldH, want, state.isMobile);
+    if (!cache) {
+      drawGround(ctx, stage, time, worldW, worldH);
+      return false;
+    }
+    const halfW = vw / 2 / cam.scale + 30;
+    const halfH = vh / 2 / cam.scale + 30;
+    const x0 = Math.max(-CACHE_PAD, cam.x - halfW);
+    const y0 = Math.max(-CACHE_PAD, cam.y - halfH);
+    const x1 = Math.min(worldW + CACHE_PAD, cam.x + halfW);
+    const y1 = Math.min(worldH + CACHE_PAD, cam.y + halfH);
+    if (x1 <= x0 || y1 <= y0) return true;
+    const q = cache.q;
+    ctx.drawImage(
+      cache.canvas,
+      (x0 + CACHE_PAD) * q, (y0 + CACHE_PAD) * q, (x1 - x0) * q, (y1 - y0) * q,
+      x0, y0, x1 - x0, y1 - y0,
+    );
+    return true;
+  }
+
   function render(ctx, vw, vh, state) {
     const {
       stage, cam, time, dong, cl, xiaocens, npcs, items, decoys,
@@ -1197,6 +1267,10 @@ window.NTUEE_RENDERER = (function () {
       lockerCd, combo, confessPhase, mahjongEvent,
     } = state;
     cl.confessSpotlight = Boolean(confessPhase);
+    const baseT = ctx.getTransform ? ctx.getTransform() : null;
+    const dpr = baseT ? baseT.a || 1 : 1;
+    const hudTop = state.hudTop || 0;
+    const hudBottom = state.hudBottom || 0;
 
     ctx.save();
     ctx.clearRect(0, 0, vw, vh);
@@ -1207,11 +1281,13 @@ window.NTUEE_RENDERER = (function () {
     ctx.scale(cam.scale, cam.scale);
     ctx.translate(-cam.x, -cam.y);
 
-    drawGround(ctx, stage, time, worldW, worldH);
+    const cachedGround = drawGroundLayer(ctx, state, vw, vh, dpr);
     drawMahjongTable(ctx, mahjongEvent, time);
     drawLocker(ctx, stage.locker, lockerCd || 0, time);
     for (let i = 0; i < stage.obstacles.length; i++) {
-      drawObstacle(ctx, stage.obstacles[i], stage, time);
+      const ob = stage.obstacles[i];
+      if (cachedGround && STATIC_OBSTACLES[ob.type]) continue;
+      drawObstacle(ctx, ob, stage, time);
     }
     for (let i = 0; i < xiaocens.length; i++) {
       drawSightCone(ctx, xiaocens[i], state.sightBonus || 0);
@@ -1259,14 +1335,15 @@ window.NTUEE_RENDERER = (function () {
       ctx.restore();
     }
 
-    // 告白最終階段提示橫幅
+    // 告白最終階段提示橫幅（手機改放在觸控鈕上方，不擋雷達與 HUD）
     if (state.mode === "playing" && confessPhase) {
       ctx.save();
       const bw = Math.min(vw - 24, 390);
+      const by = state.isMobile && hudBottom > 0 ? vh - hudBottom - 58 : Math.max(108, hudTop + 10);
       const pulse = 0.88 + Math.sin(time * 7) * 0.12;
       ctx.globalAlpha = pulse;
       ctx.fillStyle = "rgba(190, 24, 93, 0.92)";
-      roundRectPath(ctx, vw / 2 - bw / 2, 108, bw, 46, 23);
+      roundRectPath(ctx, vw / 2 - bw / 2, by, bw, 46, 23);
       ctx.fill();
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 3;
@@ -1275,7 +1352,7 @@ window.NTUEE_RENDERER = (function () {
       ctx.font = `900 ${vw < 500 ? 15 : 18}px "Noto Sans TC", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("💖 心動滿點！快衝去跟 CL 當面告白！", vw / 2, 131);
+      ctx.fillText("💖 心動滿點！快衝去跟 CL 當面告白！", vw / 2, by + 23);
       ctx.restore();
     }
 
@@ -1284,8 +1361,9 @@ window.NTUEE_RENDERER = (function () {
       ctx.save();
       ctx.globalAlpha = Math.min(1, state.waveBannerTimer);
       const bw = Math.min(vw - 28, 430);
+      const wy = state.isMobile ? Math.max(hudTop + 112, vh * 0.3) : vh * 0.24;
       ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-      roundRectPath(ctx, vw / 2 - bw / 2, vh * 0.24 - 28, bw, 56, 20);
+      roundRectPath(ctx, vw / 2 - bw / 2, wy - 28, bw, 56, 20);
       ctx.fill();
       ctx.strokeStyle = "#facc15";
       ctx.lineWidth = 3;
@@ -1294,12 +1372,12 @@ window.NTUEE_RENDERER = (function () {
       ctx.font = `900 ${vw < 500 ? 16 : 21}px "Noto Sans TC", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(state.waveBannerText, vw / 2, vh * 0.24);
+      ctx.fillText(state.waveBannerText, vw / 2, wy);
       ctx.restore();
     }
 
     if (state.mode === "playing") {
-      drawCLPointer(ctx, vw, vh, cam, cl, Boolean(dong.holdingGift));
+      drawCLPointer(ctx, vw, vh, cam, cl, Boolean(dong.holdingGift), hudTop, hudBottom);
       drawEdgePointers(ctx, vw, vh, cam, state);
       drawMinimap(ctx, vw, vh, state);
     }
