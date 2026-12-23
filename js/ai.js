@@ -448,6 +448,30 @@ window.NTUEE_AI = (function () {
 
     const speedMult = npc.bonkTimer > 0 ? 0.25 : 1.0;
 
+    // 彩蛋：被叫去打麻將時，直接走去系 K 麻將桌就座！
+    if (npc.mahjongSeat) {
+      const seat = npc.mahjongSeat;
+      const distSeat = P.dist(npc.x, npc.y, seat.x, seat.y);
+      if (distSeat > 16) {
+        const steer = P.steerAroundObstacles(npc, seat.x, seat.y, stage.obstacles, worldW, worldH);
+        const spd = Math.max(125, def.speed * 1.6);
+        npc.vx = steer.x * spd;
+        npc.vy = steer.y * spd;
+        npc.x += npc.vx * dt;
+        npc.y += npc.vy * dt;
+        P.resolveObstacles(npc, stage.obstacles, worldW, worldH);
+        updateStuckTracker(npc, dt, true, false, stage.clWaypoints);
+        npc.angle = Math.atan2(npc.vy, npc.vx);
+        npc.walkPhase += dt * 9;
+      } else {
+        npc.vx = 0;
+        npc.vy = 0;
+        npc.angle = seat.angle;
+        npc.walkPhase += dt * 3.5;
+      }
+      return;
+    }
+
     if (npc.pauseTimer <= 0) {
       const wp = stage.clWaypoints[npc.wpIndex % stage.clWaypoints.length];
       const steer = P.steerAroundObstacles(npc, wp.x, wp.y, stage.obstacles, worldW, worldH);

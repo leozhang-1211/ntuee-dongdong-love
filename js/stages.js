@@ -24,6 +24,7 @@ window.NTUEE_STAGES = [
       { id: "xiaoqiu", x: 1120, y: 760 },
     ],
     locker: { x: 145, y: 400, label: "Jerry 櫃子" },
+    mahjongSpot: { x: 800, y: 345 },
     startQuote: "董董：「CL 我喜歡你！」第一關只有小岑自己來告白，還有戴帽踢的小邱在旁邊亂打瓶蓋球—先暖身吧！",
     clearQuote: "CL：「真！謝謝董董，巨頂！下一關黃昱翔要加入啦，小心喔！」",
     spawns: {
@@ -99,6 +100,7 @@ window.NTUEE_STAGES = [
       { id: "xiaoqiu", x: 420, y: 745 },
     ],
     locker: { x: 1410, y: 520, label: "Jerry 櫃子" },
+    mahjongSpot: { x: 800, y: 335 },
     startQuote: "小岑與黃昱翔聯手發動包夾！快找小翔補誘餌、善用瓶蓋牽制，並帶禮物直奔 CL！",
     clearQuote: "CL 笑得很開心：「太舒服啦～最後去醉月湖畔告白吧！」",
     spawns: {
@@ -171,6 +173,7 @@ window.NTUEE_STAGES = [
       { id: "xiaoqiu", x: 540, y: 775 },
     ],
     locker: { x: 145, y: 645, label: "Jerry 櫃子" },
+    mahjongSpot: { x: 800, y: 760 },
     startQuote: "最終章！黃昱翔跟小岑守死醉月湖，駱奕架好攝影機等告白瞬間—快集滿心動並親口向 CL 告白！",
     clearQuote: "夕陽與湖水見證了這一切，CL 笑著點頭：「要拼才會贏！」",
     spawns: {
@@ -249,6 +252,7 @@ window.NTUEE_ENDLESS_MAP = {
     { id: "xiaoqiu", x: 860, y: 885 },
   ],
   locker: { x: 1960, y: 1175, label: "Jerry 櫃子" },
+  mahjongSpot: { x: 1200, y: 780 },
   spawns: {
     dong: { x: 280, y: 1300 },
     cl: { x: 2060, y: 310 },

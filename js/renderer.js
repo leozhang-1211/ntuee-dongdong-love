@@ -463,6 +463,60 @@ window.NTUEE_RENDERER = (function () {
     ctx.restore();
   }
 
+  function drawMahjongTable(ctx, ev, time) {
+    if (!ev || !ev.active) return;
+    const pulse = 1 + Math.sin(time * 4.5) * 0.05;
+    ctx.save();
+    ctx.translate(ev.x, ev.y);
+
+    // 溫馨金色彩蛋光圈
+    ctx.strokeStyle = ev.claimed ? "rgba(20, 184, 166, 0.38)" : "rgba(250, 204, 21, 0.72)";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 74 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 木質桌框與綠呢絨麻將桌面
+    drawShadow(ctx, 4, 10, 44, 26, 0.22);
+    ctx.fillStyle = "#92400e";
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, -38, -38, 76, 76, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#15803d";
+    roundRectPath(ctx, -31, -31, 62, 62, 8);
+    ctx.fill();
+
+    // 四邊白色牌牆
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(-19, -24, 38, 6);
+    ctx.fillRect(-19, 18, 38, 6);
+    ctx.fillRect(-24, -19, 6, 38);
+    ctx.fillRect(18, -19, 6, 38);
+
+    // 桌面跳動的 🀄 麻將圖案
+    ctx.save();
+    ctx.rotate(Math.sin(time * 6) * 0.08);
+    ctx.font = '24px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("🀄", 0, 1);
+    ctx.restore();
+
+    ctx.font = '900 12px "Noto Sans TC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = ev.claimed ? "#0f766e" : "#b45309";
+    ctx.strokeStyle = "rgba(255,255,255,0.96)";
+    ctx.lineWidth = 3.5;
+    const label = ev.claimed ? "彩蛋 · 系 K 開桌中" : "彩蛋！湊一腳 +300";
+    ctx.strokeText(label, 0, -52);
+    ctx.fillText(label, 0, -52);
+    ctx.restore();
+  }
+
   function drawLocker(ctx, locker, lockerCd, time) {
     if (!locker) return;
     const ready = lockerCd <= 0;
@@ -1140,7 +1194,7 @@ window.NTUEE_RENDERER = (function () {
     const {
       stage, cam, time, dong, cl, xiaocens, npcs, items, decoys,
       projectiles, enemyProjectiles, particles, floats, worldW, worldH,
-      lockerCd, combo, confessPhase,
+      lockerCd, combo, confessPhase, mahjongEvent,
     } = state;
     cl.confessSpotlight = Boolean(confessPhase);
 
@@ -1154,6 +1208,7 @@ window.NTUEE_RENDERER = (function () {
     ctx.translate(-cam.x, -cam.y);
 
     drawGround(ctx, stage, time, worldW, worldH);
+    drawMahjongTable(ctx, mahjongEvent, time);
     drawLocker(ctx, stage.locker, lockerCd || 0, time);
     for (let i = 0; i < stage.obstacles.length; i++) {
       drawObstacle(ctx, stage.obstacles[i], stage, time);

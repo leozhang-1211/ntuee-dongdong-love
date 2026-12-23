@@ -106,6 +106,17 @@
     hitStreakTimer: 0,
     homeRuns: 0,
     lockerCd: 0,
+    mahjongEvent: {
+      active: false,
+      x: 0,
+      y: 0,
+      timer: 0,
+      cooldown: 16,
+      claimed: false,
+      banterTimer: 0,
+      banterIdx: 0,
+      seats: [],
+    },
     shake: 0,
     hitstop: 0,
     cam: { x: C.WORLD_W / 2, y: C.WORLD_H / 2, scale: 1 },
@@ -306,6 +317,8 @@
       pauseTimer: 0.8 + idx * 0.4,
       actionCd: cm.id === "xiaoqiu" ? 1.8 : 0,
       bonkTimer: 0,
+      mahjongSeat: null,
+      isTempMahjong: false,
       slideSign: idx % 2 === 0 ? 1 : -1,
       slideLock: 0,
       unstuckTimer: 0,
@@ -476,6 +489,17 @@
     state.particles = [];
     state.floats = [];
     state.lockerCd = 0;
+    state.mahjongEvent = {
+      active: false,
+      x: 0,
+      y: 0,
+      timer: 0,
+      cooldown: state.gameMode === "endless" ? 15 : 18,
+      claimed: false,
+      banterTimer: 0,
+      banterIdx: 0,
+      seats: [],
+    };
     state.itemRespawnTimer = 1.6;
     state.comboTimer = 0;
     state.waveBannerText = "";
@@ -1429,6 +1453,136 @@
     return false;
   }
 
+  function startMahjongEasterEgg() {
+    const spot = state.stage.mahjongSpot;
+    if (!spot) return;
+    const ev = state.mahjongEvent;
+    const coreIds = ["yuan", "zixiang", "haoyu", "luoyi"];
+    const seatOffsets = [
+      { dx: 0, dy: -62, angle: Math.PI / 2 },   // 北座面向南
+      { dx: 62, dy: 0, angle: Math.PI },        // 東座面向西
+      { dx: 0, dy: 62, angle: -Math.PI / 2 },   // 南座面向北
+      { dx: -62, dy: 0, angle: 0 },             // 西座面向東
+    ];
+
+    ev.active = true;
+    ev.x = spot.x;
+    ev.y = spot.y;
+    ev.timer = 14.0;
+    ev.claimed = false;
+    ev.banterTimer = 1.2;
+    ev.banterIdx = 0;
+    ev.seats = coreIds.slice();
+
+    for (let i = 0; i < coreIds.length; i++) {
+      const id = coreIds[i];
+      let npc = state.npcs.find((n) => n.id === id);
+      const off = seatOffsets[i];
+      if (!npc) {
+        // 劇情關卡若原本不足 4 位 NPC，臨時從桌邊附近登場一起打麻將！
+        npc = {
+          id,
+          x: spot.x + off.dx * 2.2,
+          y: spot.y + off.dy * 2.2,
+          vx: 0,
+          vy: 0,
+          radius: 19,
+          angle: off.angle,
+          walkPhase: 0,
+          wpIndex: 0,
+          pauseTimer: 0,
+          actionCd: 0,
+          bonkTimer: 0,
+          mahjongSeat: null,
+          isTempMahjong: true,
+          slideSign: 1,
+          slideLock: 0,
+          unstuckTimer: 0,
+          bubble: "",
+          bubbleTimer: 0,
+        };
+        state.npcs.push(npc);
+      }
+      npc.mahjongSeat = { x: spot.x + off.dx, y: spot.y + off.dy, angle: off.angle };
+      AI.say(npc, i === 0 ? "三缺一？開桌啦！" : "maj? 走啊", 2.2);
+    }
+
+    sound.playDecoy();
+    spawnParticles(spot.x, spot.y, "#4ade80", 14, "star");
+    addFloat(spot.x, spot.y - 68, "🀄 彩蛋！四個 NPC 跑去打麻將啦！", "#0f766e");
+  }
+
+  function endMahjongEasterEgg() {
+    const ev = state.mahjongEvent;
+    ev.active = false;
+    ev.cooldown = 28 + Math.random() * 10;
+    ev.seats = [];
+    for (let i = state.npcs.length - 1; i >= 0; i--) {
+      const npc = state.npcs[i];
+      if (npc.mahjongSeat) {
+        npc.mahjongSeat = null;
+        AI.say(npc, "收攤！明天再 maj", 1.8);
+      }
+      if (npc.isTempMahjong) {
+        state.npcs.splice(i, 1);
+      }
+    }
+  }
+
+  function updateMahjongEvent(dt) {
+    const ev = state.mahjongEvent;
+    if (!ev) return;
+
+    if (!ev.active) {
+      ev.cooldown -= dt;
+      if (ev.cooldown <= 0) {
+        startMahjongEasterEgg();
+      }
+      return;
+    }
+
+    ev.timer -= dt;
+    ev.banterTimer -= dt;
+    if (ev.banterTimer <= 0 && ev.seats.length) {
+      ev.banterTimer = 2.6;
+      const seatId = ev.seats[ev.banterIdx % ev.seats.length];
+      ev.banterIdx += 1;
+      const npc = state.npcs.find((n) => n.id === seatId);
+      if (npc) {
+        AI.say(npc, AI.pickRandom(C.QUOTES.mahjongTable), 2.3);
+      }
+    }
+
+    // 彩蛋互動：董董跑去麻將桌湊一腳獲得一次性獎勵！
+    if (!ev.claimed && P.dist(state.dong.x, state.dong.y, ev.x, ev.y) < 92) {
+      ev.claimed = true;
+      state.dong.stamina = C.PLAYER.staminaMax;
+      state.dong.decoys = Math.min(C.PLAYER.maxDecoys, state.dong.decoys + 1);
+      const pts = bumpScore(300);
+      sound.playLockerOpen();
+      spawnYellowRibbons(ev.x, ev.y, 16);
+      addFloat(ev.x, ev.y - 68, `🀄 湊一腳彩蛋！+${pts}・滿體力・誘餌+1`, "#d97706");
+      AI.say(state.dong, "有機會回系 k！", 2.0);
+      syncHUD();
+    }
+
+    // 小岑靠近也會忍不住看一眼麻將桌（小驚喜！）
+    for (let i = 0; i < state.xiaocens.length; i++) {
+      const xc = state.xiaocens[i];
+      if (xc.variant === "xiaocen" && xc.state !== "stun" && xc.state !== "decoy" && !xc.mahjongPeeked && P.dist(xc.x, xc.y, ev.x, ev.y) < 120) {
+        xc.mahjongPeeked = true;
+        xc.state = "stun";
+        xc.stateTimer = 1.1;
+        AI.say(xc, "甚麼？功能麻將？", 1.7);
+      }
+    }
+
+    if (ev.timer <= 0) {
+      for (let i = 0; i < state.xiaocens.length; i++) state.xiaocens[i].mahjongPeeked = false;
+      endMahjongEasterEgg();
+    }
+  }
+
   function updateLocker(dt) {
     const d = state.dong;
     if (state.lockerCd > 0) state.lockerCd = Math.max(0, state.lockerCd - dt);
@@ -1614,6 +1768,7 @@
     }
 
     updateLocker(dt);
+    updateMahjongEvent(dt);
 
     // 撿取道具
     const pickRadius = d.radius + (state.isMobile ? 30 : 24);
