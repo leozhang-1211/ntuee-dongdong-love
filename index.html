@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Outfit:wght@600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div id="app">
@@ -152,11 +152,11 @@
         </div>
 
         <div class="mode-toggle" role="group" aria-label="選擇遊戲模式">
-          <button type="button" class="mode-btn active" data-mode="story">
-            🏆 破關模式 <small>3 關當面告白結局</small>
-          </button>
-          <button type="button" class="mode-btn" data-mode="endless">
+          <button type="button" class="mode-btn active" data-mode="endless">
             ♾️ 無限模式 <small>系K大地圖・難度飆升</small>
+          </button>
+          <button type="button" class="mode-btn" data-mode="story">
+            🏆 破關模式 <small>3 關當面告白結局</small>
           </button>
         </div>
 
@@ -169,7 +169,7 @@
           </button>
         </div>
 
-        <div id="story-stage-picker" class="stage-picker" role="group" aria-label="選擇起始關卡">
+        <div id="story-stage-picker" class="stage-picker hidden" role="group" aria-label="選擇起始關卡">
           <button type="button" class="stage-chip active" data-stage="0">
             <strong>關卡 1</strong><small>博理館廣場</small>
           </button>
@@ -181,8 +181,8 @@
           </button>
         </div>
 
-        <div id="endless-info-box" class="endless-banner hidden">
-          <strong>♾️ 系 K 大亂鬥（2400 × 1560）</strong>：Wave 1 先由<strong>小岑</strong>暖身，Wave 2 <strong>黃昱翔</strong>登場，Wave 3／5 再加<strong>紫微聖人</strong>分身！戴帽踢的<strong>小邱</strong>全程亂打瓶蓋球！Wave 3 起<strong>阿正熊</strong>登場會咬人（董董：我要殺熊）！
+        <div id="endless-info-box" class="endless-banner">
+          <strong>♾️ 系 K 大亂鬥（2400 × 1560）</strong>：Wave 1 先由<strong>小岑</strong>暖身，Wave 2 <strong>黃昱翔</strong>登場，Wave 5 才再加<strong>紫微聖人</strong>分身（Wave 9 第二尊）！戴帽踢的<strong>小邱</strong>全程亂打瓶蓋球！Wave 3 起<strong>阿正熊</strong>（戴眼鏡捲髮的搖擺小熊）登場會咬人（董董：我要殺熊）！
         </div>
 
         <div class="controls-grid">
@@ -270,12 +270,12 @@
     </div>
   </div>
 
-  <script src="js/constants.js?v=12"></script>
-  <script src="js/stages.js?v=12"></script>
-  <script src="js/audio.js?v=12"></script>
-  <script src="js/entities.js?v=12"></script>
-  <script src="js/ai.js?v=12"></script>
-  <script src="js/renderer.js?v=12"></script>
-  <script src="js/game.js?v=12"></script>
+  <script src="js/constants.js?v=13"></script>
+  <script src="js/stages.js?v=13"></script>
+  <script src="js/audio.js?v=13"></script>
+  <script src="js/entities.js?v=13"></script>
+  <script src="js/ai.js?v=13"></script>
+  <script src="js/renderer.js?v=13"></script>
+  <script src="js/game.js?v=13"></script>
 </body>
 </html>

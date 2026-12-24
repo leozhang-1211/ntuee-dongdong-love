@@ -687,98 +687,177 @@ window.NTUEE_RENDERER = (function () {
     ctx.restore();
   }
 
-  // 阿正熊：大隨熟色小熊，蛻動前搖預備、衝刺咬人，被打暈會轉星星，吃飽會睡覺
+  // 阿正熊：戴圓框眼鏡、一頭捲髮的搖擺小熊（前搖冒汗、咬人吐舌、暈眩眼鏡歪掉轉星星、吃飽睡覺、閒晃冒洗衣泡泡）
   function drawBear(ctx, bear, time, bob) {
     const st = bear.bearState;
     const angry = st === "windup" || st === "lunge";
     const stunned = bear.stunTimer > 0;
+    const zoom = bear.zoomTimer > 0;
     const sc = 1.12 + (st === "windup" ? Math.sin(time * 40) * 0.04 : 0);
+    const wob = Math.sin(bear.walkPhase || 0) * (zoom ? 0.16 : 0.09);
+    const lookX = Math.cos(bear.angle || 0) * 2.4;
     ctx.save();
     ctx.translate(bear.x, bear.y - bob);
     ctx.scale(sc, sc);
+    ctx.rotate(wob);
+    ctx.lineJoin = "round";
 
-    // 耳朵
+    // 耳朵（被捲髮蓋住一半）
     ctx.fillStyle = "#78350f";
     ctx.strokeStyle = "#451a03";
     ctx.lineWidth = 2.4;
     for (const sx of [-1, 1]) {
-      ctx.beginPath(); ctx.arc(sx * 13, -29, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx * 15, -27, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#fbbf8a";
-      ctx.beginPath(); ctx.arc(sx * 13, -29, 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx * 15, -27, 3.4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#78350f";
     }
 
-    // 身體＋肉掌
+    // 身體＋肚肚（走路會晃）＋腳掌
     ctx.fillStyle = "#92400e";
     roundRectPath(ctx, -17, -4, 34, 27, 13);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#fde68a";
-    ctx.beginPath(); ctx.ellipse(0, 11, 8.5, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 11 + Math.sin(time * 6) * 0.8, 8.5, 9, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#78350f";
     ctx.beginPath(); ctx.arc(-16, 14, 5.2, 0, Math.PI * 2); ctx.arc(16, 14, 5.2, 0, Math.PI * 2); ctx.fill();
 
     // 頭
     ctx.fillStyle = "#a16207";
     ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.arc(0, -14, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // 嘴巴周圍
-    ctx.fillStyle = "#fde68a";
-    ctx.beginPath(); ctx.ellipse(0, -8, 9.5, 7.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#1c1917";
-    ctx.beginPath(); ctx.ellipse(0, -11, 3.6, 2.6, 0, 0, Math.PI * 2); ctx.fill();
 
+    // 一頭捲髮（會彈跳的捲捲毛）
+    ctx.fillStyle = "#3b2314";
+    ctx.strokeStyle = "#1c0f07";
+    ctx.lineWidth = 1.8;
+    const curls = 9;
+    for (let i = 0; i < curls; i++) {
+      const a = Math.PI * (1.02 + (0.96 * i) / (curls - 1));
+      const bounce = Math.sin(time * 6 + i * 1.3 + (bear.walkPhase || 0) * 0.3) * (zoom ? 2.2 : 1.1);
+      const cx = Math.cos(a) * 17.5;
+      const cy = -15 + Math.sin(a) * 18 + bounce;
+      ctx.beginPath(); ctx.arc(cx, cy, 6.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, -35 + Math.sin(time * 6) * 1.1, 8.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // 捲毛螺旋紋
+    ctx.strokeStyle = "#7c5a3a";
+    ctx.lineWidth = 1.3;
+    for (let i = 1; i < curls - 1; i += 2) {
+      const a = Math.PI * (1.02 + (0.96 * i) / (curls - 1));
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 17.5, -15 + Math.sin(a) * 18, 2.6, 0.4, Math.PI * 1.6);
+      ctx.stroke();
+    }
+
+    // 嘴巴區＋鼻子
+    ctx.fillStyle = "#fde68a";
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(0, -7, 9.5, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#1c1917";
+    ctx.beginPath(); ctx.ellipse(0, -10, 3.6, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    // 腮紅
+    ctx.fillStyle = "rgba(244, 114, 182, 0.5)";
+    ctx.beginPath(); ctx.ellipse(-13, -9, 3.6, 2.2, 0, 0, Math.PI * 2); ctx.ellipse(13, -9, 3.6, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 圓框眼鏡（被打暈或撲咬時會歪掉）
+    ctx.save();
+    ctx.translate(0, -20);
+    ctx.rotate(stunned ? -0.26 : st === "lunge" ? 0.16 : 0);
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = "#1f2937";
+    ctx.fillStyle = "rgba(186, 230, 253, 0.55)";
+    for (const sx of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(sx * 8.2, 0, 6.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(-1.8, -1); ctx.lineTo(1.8, -1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-14.6, -1); ctx.lineTo(-18, -5); ctx.moveTo(14.6, -1); ctx.lineTo(18, -5); ctx.stroke();
+    // 鏡片反光
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 1.6;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(sx * 8.2, 0, 4.4, Math.PI * 1.1, Math.PI * 1.45); ctx.stroke();
+    }
     // 眼睛
     ctx.fillStyle = "#1c1917";
+    ctx.strokeStyle = "#1c1917";
+    ctx.lineWidth = 2;
     if (stunned) {
-      ctx.strokeStyle = "#1c1917";
-      ctx.lineWidth = 2;
       for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(sx * 7 - 3, -22); ctx.lineTo(sx * 7 + 3, -16);
-        ctx.moveTo(sx * 7 + 3, -22); ctx.lineTo(sx * 7 - 3, -16);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(sx * 8.2, 0, 3.6, 0, Math.PI * 1.7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(sx * 8.2, 0, 1.6, 0, Math.PI * 1.7); ctx.stroke();
       }
     } else {
-      ctx.beginPath(); ctx.arc(-7, -19, 2.4, 0, Math.PI * 2); ctx.arc(7, -19, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-8.2 + lookX * 0.6, 0.4, angry ? 2.9 : 2.3, 0, Math.PI * 2);
+      ctx.arc(8.2 + lookX * 0.6, 0.4, angry ? 2.9 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
       if (angry) {
         ctx.strokeStyle = "#7f1d1d";
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.moveTo(-12, -26); ctx.lineTo(-3, -22);
-        ctx.moveTo(12, -26); ctx.lineTo(3, -22);
+        ctx.moveTo(-15, -9); ctx.lineTo(-3, -5);
+        ctx.moveTo(15, -9); ctx.lineTo(3, -5);
         ctx.stroke();
       }
     }
+    ctx.restore();
 
-    // 張嘴露牙（咬人時）
+    // 張嘴：撲咬露牙、暈眩吐舌頭
     if (st === "lunge") {
       ctx.fillStyle = "#7f1d1d";
-      ctx.beginPath(); ctx.ellipse(0, -4, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, -3, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#fff";
       ctx.beginPath();
-      ctx.moveTo(-5, -7); ctx.lineTo(-3, -2); ctx.lineTo(-1, -7);
-      ctx.moveTo(1, -7); ctx.lineTo(3, -2); ctx.lineTo(5, -7);
+      ctx.moveTo(-5, -6); ctx.lineTo(-3, -1); ctx.lineTo(-1, -6);
+      ctx.moveTo(1, -6); ctx.lineTo(3, -1); ctx.lineTo(5, -6);
       ctx.fill();
+      ctx.fillStyle = "#f472b6";
+      ctx.beginPath(); ctx.ellipse(0, 0, 3.6, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (stunned) {
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(-4, -3.5); ctx.lineTo(4, -3.5); ctx.stroke();
+      ctx.fillStyle = "#f472b6";
+      ctx.beginPath(); ctx.ellipse(3.5, -0.5, 3, 4.2, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, -6, 4, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
     }
 
-    // 狀態符號
+    // 狀態符號與搞笑特效
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     if (stunned) {
       for (let s = 0; s < 3; s++) {
         const a = time * 6 + s * ((Math.PI * 2) / 3);
         ctx.font = "14px sans-serif";
-        ctx.fillText("⭐", Math.cos(a) * 20, -42 + Math.sin(a) * 6);
+        ctx.fillText("⭐", Math.cos(a) * 22, -46 + Math.sin(a) * 6);
       }
     } else if (angry || st === "hunt") {
       ctx.fillStyle = "#ef4444";
       ctx.font = '900 22px "Outfit", sans-serif';
-      ctx.fillText(angry ? "!!" : "!", 0, -46);
+      ctx.fillText(angry ? "!!" : "!", 0, -52);
+      if (st === "windup") {
+        ctx.font = "13px sans-serif";
+        ctx.fillText("💦", 20, -26);
+      }
     } else if (bear.fullTimer > 0) {
       ctx.fillStyle = "#64748b";
       ctx.font = '800 13px "Outfit", sans-serif';
-      ctx.fillText("z z", 14, -40 + Math.sin(time * 3) * 2);
+      ctx.fillText("z z", 16, -46 + Math.sin(time * 3) * 2);
+    } else {
+      // 閒晃時身邊冒洗衣泡泡
+      const bp = (time * 0.9 + (bear.uid || 0) * 0.37) % 1;
+      ctx.globalAlpha = 1 - bp;
+      ctx.font = "13px sans-serif";
+      ctx.fillText("🫧", 20 + Math.sin(time * 4) * 3, -30 - bp * 22);
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
 
@@ -786,7 +865,7 @@ window.NTUEE_RENDERER = (function () {
     ctx.save();
     ctx.translate(bear.x, bear.y - bob);
     ctx.font = '800 11.5px "Noto Sans TC", sans-serif';
-    const label = "阿正熊";
+    const label = "👓阿正熊";
     const nw = ctx.measureText(label).width + 13;
     ctx.fillStyle = "#92400e";
     roundRectPath(ctx, -nw / 2, 26, nw, 18, 9);

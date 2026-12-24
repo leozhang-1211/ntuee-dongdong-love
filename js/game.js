@@ -75,7 +75,7 @@
 
   let vw = window.innerWidth;
   let vh = window.innerHeight;
-  let selectedMode = "story";
+  let selectedMode = "endless";
   let selectedDiff = loadSavedDiff();
   let selectedStartStage = 0;
   let prevOverlayBeforeBoard = scrTitle;
@@ -89,7 +89,7 @@
 
   const state = {
     mode: "title", // title / playing / paused / intermission / victory / defeat
-    gameMode: "story",
+    gameMode: "endless",
     difficulty: selectedDiff,
     isMobile,
     hudTop: 0,
@@ -928,10 +928,10 @@
       addFloat(partner.x, partner.y - 46, "⚠ 黃昱翔登場包夾！", "#b91c1c");
       sound.playAlert();
       extraBanner = " · 黃昱翔登場！";
-    } else if (state.wave === 3 && state.xiaocens.length < 3) {
+    } else if (state.wave === 5 && state.xiaocens.length < 3) {
       spawnPhantomXiaoCen();
       extraBanner = " · 紫微聖人登場！";
-    } else if (state.wave === 7 && state.xiaocens.length < 4) {
+    } else if (state.wave === 9 && state.xiaocens.length < 4) {
       spawnPhantomXiaoCen();
       extraBanner = " · 第二尊紫微聖人！";
     }
@@ -1590,6 +1590,9 @@
     npc.fullTimer = 0;
     npc.stunTimer = 0;
     npc.hitCd = 0;
+    npc.zoomTimer = 0;
+    npc.roamTimer = 0;
+    npc.roamTarget = null;
     npc.target = null;
     npc.chatterTimer = 3 + Math.random() * 2;
     return npc;
@@ -1739,7 +1742,7 @@
     const d = state.dong;
     const stage = state.stage;
     const hardMult = state.difficulty === "hard" ? 1.12 : 1.0;
-    const timers = ["bubbleTimer", "slideLock", "unstuckTimer", "pauseTimer", "biteCd", "fullTimer", "stunTimer", "hitCd", "bonkTimer"];
+    const timers = ["bubbleTimer", "slideLock", "unstuckTimer", "pauseTimer", "biteCd", "fullTimer", "stunTimer", "hitCd", "bonkTimer", "zoomTimer", "roamTimer"];
     for (let i = 0; i < timers.length; i++) {
       if (npc[timers[i]] > 0) npc[timers[i]] = Math.max(0, npc[timers[i]] - dt);
     }
@@ -1816,7 +1819,7 @@
     if (npc.bearState === "wander" && npc.biteCd <= 0 && npc.fullTimer <= 0) {
       const dDong = P.dist(npc.x, npc.y, d.x, d.y);
       let nearNpc = null;
-      let nearD = 420;
+      let nearD = 480;
       for (let i = 0; i < state.npcs.length; i++) {
         const o = state.npcs[i];
         if (o === npc || o.isBear || o.bonkTimer > 0) continue;
@@ -1827,7 +1830,7 @@
         }
       }
       let tgt = null;
-      if (dDong < 460 && (!nearNpc || dDong < 220 || Math.random() < 0.6)) tgt = d;
+      if (dDong < 600 && (!nearNpc || dDong < 260 || Math.random() < 0.6)) tgt = d;
       else if (nearNpc) tgt = nearNpc;
       if (tgt) {
         npc.target = tgt;
@@ -1856,9 +1859,13 @@
         return false;
       }
       const steer = P.steerAroundObstacles(npc, t.x, t.y, stage.obstacles, state.worldW, state.worldH);
-      const spd = 134 * hardMult * (npc.bonkTimer > 0 ? 0.3 : 1);
-      npc.vx = steer.x * spd;
-      npc.vy = steer.y * spd;
+      const spd = 156 * hardMult * (npc.bonkTimer > 0 ? 0.3 : 1);
+      const sway = Math.sin(state.time * 5 + npc.uid) * 0.28;
+      const hx = steer.x - steer.y * sway;
+      const hy = steer.y + steer.x * sway;
+      const hm = Math.hypot(hx, hy) || 1;
+      npc.vx = (hx / hm) * spd;
+      npc.vy = (hy / hm) * spd;
       npc.x += npc.vx * dt;
       npc.y += npc.vy * dt;
       P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
@@ -1868,25 +1875,65 @@
       return false;
     }
 
-    // 透逗間逛錄（同一套平和巡邏路徑）
-    if (npc.pauseTimer <= 0) {
-      const wp = stage.clWaypoints[npc.wpIndex % stage.clWaypoints.length];
-      const steer = P.steerAroundObstacles(npc, wp.x, wp.y, stage.obstacles, state.worldW, state.worldH);
-      if (steer.distToTarget < 52) {
-        npc.wpIndex = (npc.wpIndex + 1 + Math.floor(Math.random() * 2)) % stage.clWaypoints.length;
-        npc.pauseTimer = 0.8 + Math.random() * 1.2;
-      } else {
-        npc.vx = steer.x * def.speed;
-        npc.vy = steer.y * def.speed;
-        npc.x += npc.vx * dt;
-        npc.y += npc.vy * dt;
-        P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
-        AI.updateStuckTracker(npc, dt, true, true, stage.clWaypoints);
-        npc.angle = Math.atan2(npc.vy, npc.vx);
-        npc.walkPhase += dt * 6.5;
+    // 自由漫遊：隨機挑地圖上任何空地透透，搖搖晃晃、偶爾開起「熊熊急行軍」亂衝、發呆搖頭
+    if (npc.pauseTimer > 0) {
+      npc.vx = 0;
+      npc.vy = 0;
+      npc.walkPhase += dt * 2.6;
+      return false;
+    }
+    if (!npc.roamTarget || npc.roamTimer <= 0) pickBearRoam(npc);
+    const rt = npc.roamTarget;
+    const steer = P.steerAroundObstacles(npc, rt.x, rt.y, stage.obstacles, state.worldW, state.worldH);
+    if (steer.distToTarget < 46) {
+      npc.roamTarget = null;
+      npc.pauseTimer = Math.random() < 0.4 ? 0 : 0.2 + Math.random() * 0.9;
+      if (Math.random() < 0.3) npc.zoomTimer = 1.4 + Math.random() * 1.0;
+      return false;
+    }
+    const zoom = npc.zoomTimer > 0;
+    const spd = (zoom ? 215 : def.speed * 1.35) * hardMult * (npc.bonkTimer > 0 ? 0.3 : 1);
+    const wig = Math.sin(state.time * 3.1 + npc.uid) * (zoom ? 0.55 : 0.32);
+    const dx = steer.x - steer.y * wig;
+    const dy = steer.y + steer.x * wig;
+    const mag = Math.hypot(dx, dy) || 1;
+    npc.vx = (dx / mag) * spd;
+    npc.vy = (dy / mag) * spd;
+    npc.x += npc.vx * dt;
+    npc.y += npc.vy * dt;
+    P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
+    AI.updateStuckTracker(npc, dt, true, true, stage.clWaypoints);
+    npc.angle = Math.atan2(npc.vy, npc.vx);
+    npc.walkPhase += dt * (zoom ? 13 : 8);
+    return false;
+  }
+
+  function pickBearRoam(npc) {
+    const st = state.stage;
+    const pool = st.itemSpots.concat(st.clWaypoints, st.xiaocenWaypoints);
+    let pick = null;
+    if (Math.random() < 0.3) {
+      // 蹲點：有時往董董附近晃過去
+      let best = Infinity;
+      for (let k = 0; k < 4; k++) {
+        const c = AI.pickRandom(pool);
+        const dd = P.dist(c.x, c.y, state.dong.x, state.dong.y);
+        if (dd < best) {
+          best = dd;
+          pick = c;
+        }
+      }
+    } else {
+      for (let k = 0; k < 6; k++) {
+        const c = AI.pickRandom(pool);
+        if (P.dist(c.x, c.y, npc.x, npc.y) > 160) {
+          pick = c;
+          break;
+        }
       }
     }
-    return false;
+    npc.roamTarget = pick || AI.pickRandom(pool);
+    npc.roamTimer = 5 + Math.random() * 4;
   }
 
   function startMahjongEasterEgg() {
@@ -2782,7 +2829,7 @@
     sound.playPickup(3);
   });
 
-  loadStage(0, true, "story");
+  loadStage(0, true, selectedMode);
   let lastTs = performance.now();
   function frame(ts) {
     const rawDt = (ts - lastTs) / 1000;
