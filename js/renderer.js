@@ -385,6 +385,7 @@ window.NTUEE_RENDERER = (function () {
   function drawItem(ctx, item, time, wishGift) {
     const def = C.ITEMS[item.type];
     if (!def) return;
+    if (item.ttl !== undefined && item.ttl < 5 && Math.floor(time * 7) % 2 === 0) return;
     const isWish = Boolean(wishGift && item.type === wishGift);
     const bob = Math.sin(time * 4.2 + item.phase) * 4.5;
     const pulse = 1 + Math.sin(time * (isWish ? 7 : 5) + item.phase) * (isWish ? 0.14 : 0.08);
@@ -398,6 +399,14 @@ window.NTUEE_RENDERER = (function () {
       ctx.beginPath();
       ctx.arc(0, 0, 31 * pulse, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (def.special) {
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 27 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
     } else if (def.isGift) {
       ctx.strokeStyle = def.color;
       ctx.globalAlpha = 0.35 + Math.sin(time * 6 + item.phase) * 0.15;
@@ -678,6 +687,117 @@ window.NTUEE_RENDERER = (function () {
     ctx.restore();
   }
 
+  // 阿正熊：大隨熟色小熊，蛻動前搖預備、衝刺咬人，被打暈會轉星星，吃飽會睡覺
+  function drawBear(ctx, bear, time, bob) {
+    const st = bear.bearState;
+    const angry = st === "windup" || st === "lunge";
+    const stunned = bear.stunTimer > 0;
+    const sc = 1.12 + (st === "windup" ? Math.sin(time * 40) * 0.04 : 0);
+    ctx.save();
+    ctx.translate(bear.x, bear.y - bob);
+    ctx.scale(sc, sc);
+
+    // 耳朵
+    ctx.fillStyle = "#78350f";
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 2.4;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(sx * 13, -29, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fbbf8a";
+      ctx.beginPath(); ctx.arc(sx * 13, -29, 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#78350f";
+    }
+
+    // 身體＋肉掌
+    ctx.fillStyle = "#92400e";
+    roundRectPath(ctx, -17, -4, 34, 27, 13);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fde68a";
+    ctx.beginPath(); ctx.ellipse(0, 11, 8.5, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#78350f";
+    ctx.beginPath(); ctx.arc(-16, 14, 5.2, 0, Math.PI * 2); ctx.arc(16, 14, 5.2, 0, Math.PI * 2); ctx.fill();
+
+    // 頭
+    ctx.fillStyle = "#a16207";
+    ctx.strokeStyle = "#451a03";
+    ctx.beginPath(); ctx.arc(0, -14, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // 嘴巴周圍
+    ctx.fillStyle = "#fde68a";
+    ctx.beginPath(); ctx.ellipse(0, -8, 9.5, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#1c1917";
+    ctx.beginPath(); ctx.ellipse(0, -11, 3.6, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 眼睛
+    ctx.fillStyle = "#1c1917";
+    if (stunned) {
+      ctx.strokeStyle = "#1c1917";
+      ctx.lineWidth = 2;
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(sx * 7 - 3, -22); ctx.lineTo(sx * 7 + 3, -16);
+        ctx.moveTo(sx * 7 + 3, -22); ctx.lineTo(sx * 7 - 3, -16);
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath(); ctx.arc(-7, -19, 2.4, 0, Math.PI * 2); ctx.arc(7, -19, 2.4, 0, Math.PI * 2); ctx.fill();
+      if (angry) {
+        ctx.strokeStyle = "#7f1d1d";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-12, -26); ctx.lineTo(-3, -22);
+        ctx.moveTo(12, -26); ctx.lineTo(3, -22);
+        ctx.stroke();
+      }
+    }
+
+    // 張嘴露牙（咬人時）
+    if (st === "lunge") {
+      ctx.fillStyle = "#7f1d1d";
+      ctx.beginPath(); ctx.ellipse(0, -4, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.moveTo(-5, -7); ctx.lineTo(-3, -2); ctx.lineTo(-1, -7);
+      ctx.moveTo(1, -7); ctx.lineTo(3, -2); ctx.lineTo(5, -7);
+      ctx.fill();
+    }
+
+    // 狀態符號
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    if (stunned) {
+      for (let s = 0; s < 3; s++) {
+        const a = time * 6 + s * ((Math.PI * 2) / 3);
+        ctx.font = "14px sans-serif";
+        ctx.fillText("⭐", Math.cos(a) * 20, -42 + Math.sin(a) * 6);
+      }
+    } else if (angry || st === "hunt") {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = '900 22px "Outfit", sans-serif';
+      ctx.fillText(angry ? "!!" : "!", 0, -46);
+    } else if (bear.fullTimer > 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = '800 13px "Outfit", sans-serif';
+      ctx.fillText("z z", 14, -40 + Math.sin(time * 3) * 2);
+    }
+    ctx.restore();
+
+    // 名牌
+    ctx.save();
+    ctx.translate(bear.x, bear.y - bob);
+    ctx.font = '800 11.5px "Noto Sans TC", sans-serif';
+    const label = "阿正熊";
+    const nw = ctx.measureText(label).width + 13;
+    ctx.fillStyle = "#92400e";
+    roundRectPath(ctx, -nw / 2, 26, nw, 18, 9);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, 35);
+    ctx.restore();
+  }
+
   function drawCharacter(ctx, actor, role, time) {
     const isPhantom = role === "xiaocen" && actor.isPhantom;
     if (role === "dong" && actor.invulnTimer > 0 && Math.floor(actor.invulnTimer * 16) % 2 === 0) {
@@ -711,6 +831,15 @@ window.NTUEE_RENDERER = (function () {
     }
 
     drawShadow(ctx, actor.x, actor.y + 18, 18, 8, 0.22);
+
+    if (role === "npc" && actor.isBear) {
+      drawBear(ctx, actor, time, bob);
+      ctx.globalAlpha = 1;
+      if (actor.bubbleTimer > 0 && actor.bubble) {
+        drawBubble(ctx, actor.x, actor.y - bob - 58, actor.bubble, "#92400e");
+      }
+      return;
+    }
 
     ctx.save();
     ctx.translate(actor.x, actor.y - bob);
@@ -1164,9 +1293,9 @@ window.NTUEE_RENDERER = (function () {
       ctx.fillRect(mx + dc.x * sx - 2, my + dc.y * sy - 2, 4, 4);
     }
     for (const npc of state.npcs) {
-      ctx.fillStyle = npc.id === "yuxiang" ? "#f87171" : "#a3e635";
+      ctx.fillStyle = npc.id === "yuxiang" ? "#f87171" : npc.isBear ? "#f97316" : "#a3e635";
       ctx.beginPath();
-      ctx.arc(mx + npc.x * sx, my + npc.y * sy, 2.8, 0, Math.PI * 2);
+      ctx.arc(mx + npc.x * sx, my + npc.y * sy, npc.isBear ? 4.4 : 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const xc of state.xiaocens) {

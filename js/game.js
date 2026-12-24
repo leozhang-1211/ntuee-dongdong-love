@@ -10,6 +10,8 @@
   const STORAGE_KEY = "ntuee_love_chase_board_v1";
   const DIFF_KEY = "ntuee_love_chase_diff_v1";
   const GIFT_KEYS = ["boba", "rose", "hotpot", "ticket"];
+  const BEAR_ID = "azhengbear";
+  const BEAR_DROPS = ["dryer", "sashimi", "safe_snack"];
 
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
@@ -385,6 +387,10 @@
       bubbleTimer: 0,
     }));
 
+    for (const n of npcs) {
+      if (n.id === BEAR_ID) initBear(n, 5.0);
+    }
+
     return { d, cl, villains, npcs };
   }
 
@@ -463,12 +469,13 @@
     const diff = getDiff();
     state.wave = wave;
     state.maxHp = diff.hp;
-    const waveSpeed = state.gameMode === "endless" ? Math.min(1.95, 1 + (wave - 1) * 0.11) : 1.0;
-    const waveSight = state.gameMode === "endless" ? Math.min(145, (wave - 1) * 18) : 0;
-    const waveLunge = state.gameMode === "endless" ? Math.max(0.48, 1 - (wave - 1) * 0.09) : 1.0;
-    state.speedScale = Math.min(1.95, diff.speedMult * waveSpeed);
+    // 無限模式後段波數的難度爬升較緩（原本 W5、W6 以後會太陣岭）
+    const waveSpeed = state.gameMode === "endless" ? Math.min(1.55, 1 + (wave - 1) * 0.07) : 1.0;
+    const waveSight = state.gameMode === "endless" ? Math.min(90, (wave - 1) * 11) : 0;
+    const waveLunge = state.gameMode === "endless" ? Math.max(0.64, 1 - (wave - 1) * 0.055) : 1.0;
+    state.speedScale = Math.min(1.62, diff.speedMult * waveSpeed);
     state.sightBonus = Math.max(-10, diff.sightDelta + waveSight);
-    state.lungeCdScale = Math.max(0.42, diff.lungeCdMult * waveLunge);
+    state.lungeCdScale = Math.max(0.5, diff.lungeCdMult * waveLunge);
   }
 
   function isEnemyPitchActive() {
@@ -723,9 +730,21 @@
     syncHUD();
   }
 
-  function findNearestEnemy(fromX, fromY, maxDist, ignoreStun = true) {
+  function findNearestEnemy(fromX, fromY, maxDist, ignoreStun = true, includeBear = false) {
     let target = null;
     let best = maxDist;
+    if (includeBear) {
+      for (let i = 0; i < state.npcs.length; i++) {
+        const b = state.npcs[i];
+        if (!b.isBear || (ignoreStun && b.stunTimer > 0)) continue;
+        if (b.bearState === "wander" && b.fullTimer <= 0 && P.dist(fromX, fromY, b.x, b.y) > 230) continue;
+        const dist = P.dist(fromX, fromY, b.x, b.y);
+        if (dist < best) {
+          best = dist;
+          target = b;
+        }
+      }
+    }
     for (let i = 0; i < state.xiaocens.length; i++) {
       const xc = state.xiaocens[i];
       if (ignoreStun && xc.state === "stun") continue;
@@ -786,7 +805,7 @@
 
     let ang = manualAngle;
     if (ang === null) {
-      const target = findNearestEnemy(d.x, d.y, 560, true);
+      const target = findNearestEnemy(d.x, d.y, 560, true, true);
       ang = target ? Math.atan2(target.y - d.y, target.x - d.x) : d.angle;
     }
     d.angle = ang;
@@ -912,9 +931,13 @@
     } else if (state.wave === 3 && state.xiaocens.length < 3) {
       spawnPhantomXiaoCen();
       extraBanner = " · 紫微聖人登場！";
-    } else if (state.wave === 5 && state.xiaocens.length < 4) {
+    } else if (state.wave === 7 && state.xiaocens.length < 4) {
       spawnPhantomXiaoCen();
       extraBanner = " · 第二尊紫微聖人！";
+    }
+
+    if (state.wave === 3 && spawnBear()) {
+      extraBanner += " · 阿正熊登場！";
     }
 
     if (!state.items.some((it) => C.ITEMS[it.type].isGift)) spawnItem(state.cl.wishGift);
@@ -1300,7 +1323,7 @@
       pr.life -= dt;
 
       if (pr.homing > 0) {
-        const tgt = findNearestEnemy(pr.x, pr.y, 440, false);
+        const tgt = findNearestEnemy(pr.x, pr.y, 440, false, true);
         if (tgt && !pr.hitIds.has(tgt.uid)) {
           const curAng = Math.atan2(pr.vy, pr.vx);
           const desAng = Math.atan2(tgt.y - pr.y, tgt.x - pr.x);
@@ -1378,6 +1401,20 @@
           }
         }
       }
+      if (!consumed) {
+        for (let k = 0; k < state.npcs.length; k++) {
+          const bear = state.npcs[k];
+          if (!bear.isBear || pr.hitIds.has(bear.uid)) continue;
+          if (P.dist(pr.x, pr.y, bear.x, bear.y) < pr.radius + bear.radius + 4) {
+            pr.hitIds.add(bear.uid);
+            hitBearWithCap(bear, pr);
+            if (!pr.pierce) {
+              consumed = true;
+              break;
+            }
+          }
+        }
+      }
       if (consumed) {
         state.projectiles.splice(i, 1);
       }
@@ -1440,6 +1477,14 @@
             const npc = state.npcs[k];
             if (npc.id === "xiaoqiu") continue;
             if (P.dist(ep.x, ep.y, npc.x, npc.y) < ep.radius + npc.radius + 4) {
+              if (npc.isBear) {
+                stunBear(npc, 1.2);
+                AI.say(npc, AI.pickRandom(C.QUOTES.bearStun), 1.6);
+                addFloat(npc.x, npc.y - 42, "⚾ 小邱打中阿正熊！", "#ea580c");
+                spawnParticles(npc.x, npc.y, "#fdba74", 8, "star");
+                hitSomething = true;
+                break;
+              }
               npc.bonkTimer = 1.4;
               AI.say(npc, "痛啦小邱！", 1.7);
               addFloat(npc.x, npc.y - 38, "⚾ 哎呦！被小邱打到", "#ea580c");
@@ -1529,6 +1574,317 @@
       syncHUD();
       finishRun(false);
       return true;
+    }
+    return false;
+  }
+
+  // ---------- 阿正熊（第 3 關／無限 Wave 3 起登場，台詞取自林育正） ----------
+  function initBear(npc, startCd = 5.0) {
+    npc.isBear = true;
+    npc.uid = enemyIdCounter++;
+    npc.radius = 23;
+    npc.bearState = "wander"; // wander → hunt → windup → lunge
+    npc.bearTimer = 0;
+    npc.lungeAng = 0;
+    npc.biteCd = startCd;
+    npc.fullTimer = 0;
+    npc.stunTimer = 0;
+    npc.hitCd = 0;
+    npc.target = null;
+    npc.chatterTimer = 3 + Math.random() * 2;
+    return npc;
+  }
+
+  function spawnBear() {
+    if (state.npcs.some((n) => n.isBear)) return null;
+    const wps = state.stage.xiaocenWaypoints;
+    let best = wps[0];
+    let bestDist = -1;
+    for (let i = 0; i < wps.length; i++) {
+      const dist = P.dist(wps[i].x, wps[i].y, state.dong.x, state.dong.y);
+      if (dist > bestDist) {
+        bestDist = dist;
+        best = wps[i];
+      }
+    }
+    const bear = initBear({
+      id: BEAR_ID,
+      x: best.x,
+      y: best.y,
+      vx: 0,
+      vy: 0,
+      radius: 23,
+      angle: 0,
+      walkPhase: 0,
+      wpIndex: 0,
+      pauseTimer: 0.5,
+      actionCd: 0,
+      bonkTimer: 0,
+      mahjongSeat: null,
+      isTempMahjong: false,
+      slideSign: 1,
+      slideLock: 0,
+      unstuckTimer: 0,
+      bubble: "",
+      bubbleTimer: 0,
+    }, 6.5);
+    state.npcs.push(bear);
+    AI.say(bear, "洗衣機來了", 2.6);
+    spawnParticles(bear.x, bear.y, "#92400e", 16, "star");
+    addFloat(bear.x, bear.y - 50, "🐻 阿正熊登場！會咬人！", "#92400e");
+    sound.playAlert();
+    return bear;
+  }
+
+  function dropSpecialItem(type, x, y) {
+    if (state.items.filter((it) => it.ttl !== undefined).length >= 3) return false;
+    const a = Math.random() * Math.PI * 2;
+    state.items.push({
+      x: x + Math.cos(a) * 22,
+      y: y + Math.sin(a) * 22,
+      type,
+      phase: Math.random() * Math.PI * 2,
+      ttl: 24,
+    });
+    spawnParticles(x, y, C.ITEMS[type].color, 10, "star");
+    return true;
+  }
+
+  function stunBear(bear, secs) {
+    bear.stunTimer = Math.max(bear.stunTimer || 0, secs);
+    bear.bearState = "wander";
+    bear.target = null;
+    bear.biteCd = Math.max(bear.biteCd, 2.6);
+  }
+
+  function hitBearWithCap(bear, pr) {
+    if (bear.hitCd > 0) return;
+    bear.hitCd = 1.6;
+    stunBear(bear, Math.max(1.7, pr.stun || 1.4));
+    state.strikeouts += 1;
+    const pts = bumpScore(Math.round((pr.score || 200) * 1.1));
+    sound.playBatCrack(false);
+    addShake(5);
+    AI.say(bear, AI.pickRandom(C.QUOTES.bearStun), 1.7);
+    AI.say(state.dong, AI.pickRandom(C.QUOTES.dongBear), 1.9);
+    addFloat(bear.x, bear.y - 48, `⚾ 打中阿正熊！+${pts}`, "#92400e");
+    spawnParticles(bear.x, bear.y, "#fde047", 12, "star");
+    if (Math.random() < 0.45) {
+      const type = AI.pickRandom(BEAR_DROPS);
+      if (dropSpecialItem(type, bear.x, bear.y)) {
+        addFloat(bear.x, bear.y - 70, `🎁 熊掉出 ${C.ITEMS[type].icon}${C.ITEMS[type].short}！`, "#d97706");
+      }
+    }
+  }
+
+  // 阿正熊咬到其他 NPC：依角色觸發不同的特殊事件
+  function bearBiteNpc(bear, npc) {
+    npc.bonkTimer = 2.6;
+    bear.bearState = "wander";
+    bear.target = null;
+    bear.stunTimer = 0.9;
+    bear.biteCd = 5.5 + Math.random() * 2.5;
+    bear.fullTimer = 4.0;
+    AI.say(bear, AI.pickRandom(C.QUOTES.bearBite), 1.8);
+    sound.playStun();
+    addShake(4);
+    spawnParticles(npc.x, npc.y, "#92400e", 10, "star");
+    const def = C.NPCS[npc.id];
+    const nm = def ? def.name : "路人";
+
+    if (npc.mahjongSeat && state.mahjongEvent.active) {
+      addFloat(npc.x, npc.y - 52, "🐻 麻將桌被熊掀翻了！", "#0f766e");
+      AI.say(npc, "啦死了…流局！", 1.8);
+      dropSpecialItem("dice", state.mahjongEvent.x, state.mahjongEvent.y);
+      state.mahjongEvent.timer = Math.min(state.mahjongEvent.timer, 0.05);
+      return;
+    }
+
+    if (npc.id === "yuan") {
+      AI.say(npc, "我洗完的衣服我穿都會癢！", 2.1);
+      addFloat(npc.x, npc.y - 52, "🧺 小元被咬！洗衣機爆開，烘衣機掉出來", "#0ea5e9");
+      dropSpecialItem("dryer", npc.x, npc.y);
+    } else if (npc.id === "zixiang") {
+      AI.say(npc, "炸海鮮都沒出事，安全！", 2.1);
+      addFloat(npc.x, npc.y - 52, "🍤 小翔被咬！鹹酥雞「安全」掉出來", "#d97706");
+      dropSpecialItem("safe_snack", npc.x, npc.y);
+    } else if (npc.id === "haoyu") {
+      AI.say(npc, "我不能吃辣，喉嚨破了！", 2.1);
+      addFloat(npc.x, npc.y - 52, "🍣 小宇被咬！生魚片掉出來", "#f43f5e");
+      dropSpecialItem("sashimi", npc.x, npc.y);
+    } else if (npc.id === "luoyi") {
+      AI.say(npc, "拍到了！熊咬人 reaction 上 YT", 2.2);
+      const pts = bumpScore(320);
+      stunBear(bear, 2.2);
+      bear.fullTimer = 4.0;
+      AI.say(bear, "你會害羞ㄛ", 1.8);
+      addFloat(npc.x, npc.y - 52, `📹 駱奕拍到熊咬人！流量爆棚 +${pts}`, "#4f46e5");
+      spawnParticles(npc.x, npc.y, "#fef08a", 12, "star");
+    } else if (npc.id === "xiaoqiu") {
+      AI.say(npc, "我要殺熊！瓶蓋連發！", 2.1);
+      stunBear(bear, 2.8);
+      bear.fullTimer = 4.0;
+      state.strikeouts += 1;
+      const pts = bumpScore(240);
+      sound.playBatCrack(true);
+      spawnYellowRibbons(bear.x, bear.y, 14);
+      addFloat(npc.x, npc.y - 52, `⚾ 小邱反擊熊一頁！ +${pts}`, "#ea580c");
+    } else {
+      addFloat(npc.x, npc.y - 46, `🐻 ${nm}被熊咬到了`, "#92400e");
+    }
+  }
+
+  function updateBear(npc, dt) {
+    const def = C.NPCS[BEAR_ID];
+    const d = state.dong;
+    const stage = state.stage;
+    const hardMult = state.difficulty === "hard" ? 1.12 : 1.0;
+    const timers = ["bubbleTimer", "slideLock", "unstuckTimer", "pauseTimer", "biteCd", "fullTimer", "stunTimer", "hitCd", "bonkTimer"];
+    for (let i = 0; i < timers.length; i++) {
+      if (npc[timers[i]] > 0) npc[timers[i]] = Math.max(0, npc[timers[i]] - dt);
+    }
+
+    if (npc.stunTimer > 0) {
+      npc.vx = 0;
+      npc.vy = 0;
+      npc.walkPhase += dt * 2;
+      return false;
+    }
+
+    if (npc.bearState === "windup") {
+      npc.bearTimer -= dt;
+      const t = npc.target;
+      if (t) npc.angle = Math.atan2(t.y - npc.y, t.x - npc.x);
+      npc.vx = 0;
+      npc.vy = 0;
+      npc.walkPhase += dt * 10;
+      if (npc.bearTimer <= 0) {
+        npc.bearState = "lunge";
+        npc.bearTimer = 0.3;
+        npc.lungeAng = npc.angle;
+      }
+      return false;
+    }
+
+    if (npc.bearState === "lunge") {
+      npc.bearTimer -= dt;
+      const spd = 470 * hardMult;
+      npc.vx = Math.cos(npc.lungeAng) * spd;
+      npc.vy = Math.sin(npc.lungeAng) * spd;
+      npc.x += npc.vx * dt;
+      npc.y += npc.vy * dt;
+      P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
+      npc.angle = npc.lungeAng;
+      npc.walkPhase += dt * 16;
+
+      if (d.invulnTimer <= 0 && P.dist(npc.x, npc.y, d.x, d.y) < npc.radius + d.radius + 6) {
+        npc.bearState = "wander";
+        npc.target = null;
+        npc.stunTimer = 0.9;
+        npc.biteCd = 4.6 + Math.random() * 1.8;
+        AI.say(npc, AI.pickRandom(C.QUOTES.bearBite), 1.8);
+        if (damageDong(npc.x, npc.y, "被阿正熊咬到！-1❤")) return true;
+        AI.say(d, AI.pickRandom(C.QUOTES.dongBear), 2.0);
+        return false;
+      }
+      for (let i = 0; i < state.npcs.length; i++) {
+        const other = state.npcs[i];
+        if (other === npc || other.isBear) continue;
+        if (P.dist(npc.x, npc.y, other.x, other.y) < npc.radius + other.radius + 6) {
+          bearBiteNpc(npc, other);
+          return false;
+        }
+      }
+      if (npc.bearTimer <= 0) {
+        npc.bearState = "wander";
+        npc.target = null;
+        npc.stunTimer = 0.55;
+        npc.biteCd = 2.6 + Math.random() * 1.5;
+      }
+      return false;
+    }
+
+    npc.chatterTimer -= dt;
+    if (npc.chatterTimer <= 0) {
+      npc.chatterTimer = 4.5 + Math.random() * 3;
+      if (npc.bubbleTimer <= 0) {
+        const key = npc.fullTimer > 0 ? "bearFull" : npc.bearState === "hunt" ? "bearChase" : "bearPatrol";
+        AI.say(npc, AI.pickRandom(C.QUOTES[key]), 2.2);
+      }
+    }
+
+    if (npc.bearState === "wander" && npc.biteCd <= 0 && npc.fullTimer <= 0) {
+      const dDong = P.dist(npc.x, npc.y, d.x, d.y);
+      let nearNpc = null;
+      let nearD = 420;
+      for (let i = 0; i < state.npcs.length; i++) {
+        const o = state.npcs[i];
+        if (o === npc || o.isBear || o.bonkTimer > 0) continue;
+        const dist = P.dist(npc.x, npc.y, o.x, o.y);
+        if (dist < nearD) {
+          nearD = dist;
+          nearNpc = o;
+        }
+      }
+      let tgt = null;
+      if (dDong < 460 && (!nearNpc || dDong < 220 || Math.random() < 0.6)) tgt = d;
+      else if (nearNpc) tgt = nearNpc;
+      if (tgt) {
+        npc.target = tgt;
+        npc.bearState = "hunt";
+        npc.bearTimer = 6.0;
+        AI.say(npc, AI.pickRandom(C.QUOTES.bearChase), 1.8);
+      } else {
+        npc.biteCd = 1.0;
+      }
+    }
+
+    if (npc.bearState === "hunt") {
+      const t = npc.target;
+      npc.bearTimer -= dt;
+      if (!t || npc.bearTimer <= 0 || (t !== d && t.bonkTimer > 0)) {
+        npc.bearState = "wander";
+        npc.target = null;
+        npc.biteCd = 2.2;
+        return false;
+      }
+      const dist = P.dist(npc.x, npc.y, t.x, t.y);
+      if (dist < 150) {
+        npc.bearState = "windup";
+        npc.bearTimer = 0.5;
+        npc.angle = Math.atan2(t.y - npc.y, t.x - npc.x);
+        return false;
+      }
+      const steer = P.steerAroundObstacles(npc, t.x, t.y, stage.obstacles, state.worldW, state.worldH);
+      const spd = 134 * hardMult * (npc.bonkTimer > 0 ? 0.3 : 1);
+      npc.vx = steer.x * spd;
+      npc.vy = steer.y * spd;
+      npc.x += npc.vx * dt;
+      npc.y += npc.vy * dt;
+      P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
+      AI.updateStuckTracker(npc, dt, true, false, stage.clWaypoints);
+      npc.angle = Math.atan2(npc.vy, npc.vx);
+      npc.walkPhase += dt * 9;
+      return false;
+    }
+
+    // 透逗間逛錄（同一套平和巡邏路徑）
+    if (npc.pauseTimer <= 0) {
+      const wp = stage.clWaypoints[npc.wpIndex % stage.clWaypoints.length];
+      const steer = P.steerAroundObstacles(npc, wp.x, wp.y, stage.obstacles, state.worldW, state.worldH);
+      if (steer.distToTarget < 52) {
+        npc.wpIndex = (npc.wpIndex + 1 + Math.floor(Math.random() * 2)) % stage.clWaypoints.length;
+        npc.pauseTimer = 0.8 + Math.random() * 1.2;
+      } else {
+        npc.vx = steer.x * def.speed;
+        npc.vy = steer.y * def.speed;
+        npc.x += npc.vx * dt;
+        npc.y += npc.vy * dt;
+        P.resolveObstacles(npc, stage.obstacles, state.worldW, state.worldH);
+        AI.updateStuckTracker(npc, dt, true, true, stage.clWaypoints);
+        npc.angle = Math.atan2(npc.vy, npc.vx);
+        npc.walkPhase += dt * 6.5;
+      }
     }
     return false;
   }
@@ -1917,6 +2273,26 @@
             addFloat(it.x, it.y - 26, `🛡 免死金牌啟動`, "#0284c7");
           } else if (def.id === "dice") {
             applyDiceBuff(d, it);
+          } else if (def.id === "dryer") {
+            d.xiaoqiuSlowTimer = 0;
+            d.stamina = C.PLAYER.staminaMax;
+            d.coffeeTimer = Math.max(d.coffeeTimer, 5.0);
+            addFloat(it.x, it.y - 26, `🧺 烘衣機！烘乾全身·滿體力加速 +${gained}`, "#0ea5e9");
+          } else if (def.id === "sashimi") {
+            let fed = 0;
+            for (let b = 0; b < state.npcs.length; b++) {
+              const bear = state.npcs[b];
+              if (!bear.isBear) continue;
+              stunBear(bear, 4.5);
+              bear.fullTimer = 9.0;
+              AI.say(bear, "超好吃…那吃鹹酥雞", 2.2);
+              fed += 1;
+            }
+            addFloat(it.x, it.y - 26, fed ? `🍣 熊去吃生魚片了！安全 +${gained}` : `🍣 生魚片 +${gained}`, "#f43f5e");
+          } else if (def.id === "safe_snack") {
+            d.shield = true;
+            d.stamina = Math.min(C.PLAYER.staminaMax, d.stamina + 40);
+            addFloat(it.x, it.y - 26, `🍤 鹹酥雞：安全！免死金牌 +${gained}`, "#d97706");
           }
           if (Math.random() < 0.4 && d.bubbleTimer <= 0) {
             AI.say(d, AI.pickRandom(C.QUOTES.dongPickup), 1.6);
@@ -1928,6 +2304,13 @@
     }
 
     // 定期補道具（保證場上一定有 CL 當前想要的指定道具！）
+    for (let i = state.items.length - 1; i >= 0; i--) {
+      const it = state.items[i];
+      if (it.ttl !== undefined) {
+        it.ttl -= dt;
+        if (it.ttl <= 0) state.items.splice(i, 1);
+      }
+    }
     ensureWishGiftOnMap();
     state.itemRespawnTimer -= dt;
     if (state.itemRespawnTimer <= 0 && state.items.length < state.stage.targetItems) {
@@ -1967,7 +2350,12 @@
       });
     }
     for (let i = 0; i < state.npcs.length; i++) {
-      AI.updateNPC(state.npcs[i], dt, {
+      const npc = state.npcs[i];
+      if (npc.isBear) {
+        if (updateBear(npc, dt)) return;
+        continue;
+      }
+      AI.updateNPC(npc, dt, {
         dong: d, xiaocens: state.xiaocens, npcs: state.npcs, stage: state.stage,
         isAttract: false, worldW: state.worldW, worldH: state.worldH,
         sound, spawnParticles, addFloat, bumpScore, onXiaoQiuPitch: spawnXiaoQiuPitch,
