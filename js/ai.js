@@ -559,6 +559,7 @@ window.NTUEE_AI = (function () {
     updateCL,
     updateXiaocen,
     updateNPC,
+    updateStuckTracker,
     pickRandom,
   };
 })();
